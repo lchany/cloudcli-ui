@@ -45,6 +45,7 @@ import { voiceRoutes } from './modules/voice/index.js';
 import browserUseRoutes from './modules/browser-use/browser-use.routes.js';
 import { assetsRoutes } from './modules/assets/index.js';
 import { fileTreeRoutes } from './modules/file-tree/index.js';
+import { createPublicLocalFilesRouter } from './modules/local-files/index.js';
 import { worktreesRoutes } from './modules/worktrees/index.js';
 import browserUseMcpRoutes from './modules/browser-use/browser-use-mcp.routes.js';
 import { browserUseService } from './modules/browser-use/browser-use.service.js';
@@ -142,6 +143,11 @@ app.get('/health', (req, res) => {
         version: RUNNING_VERSION
     });
 });
+
+// Public exact-path downloads are intentionally mounted before every API key
+// and account authentication middleware. This deployment accepts that anyone
+// who knows a path can read files available to the CloudCLI service account.
+app.use('/api/local-files', createPublicLocalFilesRouter());
 
 // Optional API key validation (if configured)
 app.use('/api', validateApiKey);

@@ -12,6 +12,7 @@ import { normalizeInlineCodeFences } from '../../utils/chatFormatting';
 import { copyTextToClipboard } from '../../../../utils/clipboard';
 import { usePaletteOps } from '../../../../contexts/PaletteOpsContext';
 import { useTheme } from '../../../../contexts/ThemeContext';
+import { absoluteFilePathFromHref, publicLocalFileDownloadHref } from '../../utils/localFileLinks';
 
 type MarkdownProps = {
   children: React.ReactNode;
@@ -212,7 +213,22 @@ export function Markdown({ children, className, breaks = false }: MarkdownProps)
         // Prefer the href when it is a real path; otherwise fall back to the
         // link text, since models often emit `[src/foo.ts]()` with an empty href.
         const linkText = childrenToText(linkChildren);
+        const absoluteFilePath = absoluteFilePathFromHref(href)
+          ?? (!href ? absoluteFilePathFromHref(linkText) : null);
         const fileRef = looksLikeFilePath(href) ? href : looksLikeFilePath(linkText) ? linkText : undefined;
+
+        if (absoluteFilePath) {
+          return (
+            <a
+              href={publicLocalFileDownloadHref(absoluteFilePath)}
+              className="cursor-pointer text-blue-600 hover:underline dark:text-blue-400"
+              title={absoluteFilePath}
+              download
+            >
+              {linkChildren}
+            </a>
+          );
+        }
 
         if (fileRef && !isExternalHref(href)) {
           return (

@@ -149,6 +149,7 @@ export default function ComposerModelMenu({
                     <ComposerMenuItem
                       key={option.value}
                       label={option.label || option.value}
+                      description={option.description}
                       isSelected={option.value === model}
                       onSelect={() => {
                         onSelectModel(option.value);

@@ -26,6 +26,7 @@ import {
 } from '@/shared/image-attachments.js';
 import { CLAUDE_FALLBACK_MODELS } from '@/modules/providers/list/claude/claude-models.provider.js';
 import { resolveClaudeCodeExecutablePath } from '@/shared/claude-cli-path.js';
+import { sessionsDb } from '@/modules/database/index.js';
 import {
   createNotificationEvent,
   notifyRunFailed,
@@ -231,6 +232,12 @@ function mapCliOptionsToSDK(options = {}) {
   if (providerSessionId) {
     sdkOptions.resume = providerSessionId;
   }
+
+  // Ensure the SDK writes the local transcript to disk so messages sent from
+  // CloudUI are visible to the native Claude Code CLI (which reads the same
+  // ~/.claude/projects/**/*.jsonl files). Default is true, but we set it
+  // explicitly to avoid silent changes in SDK behavior or local env overrides.
+  sdkOptions.persistSession = true;
 
   return sdkOptions;
 }
@@ -525,6 +532,31 @@ async function queryClaudeSDK(command, options = {}, ws, context) {
             requiresUserAction: true,
             dedupeKey: `claude:hook:notification:${sessionId || capturedSessionId || 'none'}:${message}`
           }));
+          return {};
+        }]
+      }],
+      SessionStart: [{
+        matcher: '',
+        hooks: [async (input) => {
+          const transcriptPath = typeof input?.transcript_path === 'string' ? input.transcript_path : undefined;
+          const cwd = typeof input?.cwd === 'string' ? input.cwd : undefined;
+          const providerSessionId = typeof input?.session_id === 'string' ? input.session_id : undefined;
+          if (providerSessionId && cwd && transcriptPath) {
+            try {
+              sessionsDb.createSession(
+                providerSessionId,
+                'claude',
+                cwd,
+                undefined,
+                undefined,
+                undefined,
+                transcriptPath
+              );
+              console.log(`[Claude SDK] Recorded transcript path: ${transcriptPath}`);
+            } catch (error) {
+              console.warn('[Claude SDK] Failed to record session transcript path:', error?.message || error);
+            }
+          }
           return {};
         }]
       }]
