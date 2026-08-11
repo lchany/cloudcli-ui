@@ -72,9 +72,9 @@ Browser HTTPS/SSE
 4. `send()` 通过同源 HTTPS POST 上传帧，保持调用顺序。
 5. `close()` 中止下行请求并向 bridge 发送关闭请求，确保服务端 WebSocket 和子进程及时释放。
 
-主聊天上下文改为创建 `HttpStreamSocket('/ws-compat', token)`，保留现有事件分发和三秒断线重连语义。网页终端改为创建 `HttpStreamSocket('/shell-compat', token)`，保留 init、输入、resize、停止、输出和退出码处理逻辑。
+公网静态包使用 `VITE_REALTIME_TRANSPORT=http-stream` 明确选择传输模式。该构建中，主聊天上下文创建 `HttpStreamSocket('/ws-compat', token)`，保留现有事件分发和三秒断线重连语义；网页终端创建 `HttpStreamSocket('/shell-compat', token)`，保留 init、输入、resize、停止、输出和退出码处理逻辑。
 
-不修改业务消息格式，不增加传输探测，不保留 `new WebSocket` 作为公网运行路径。
+这是构建期选择，不是运行时探测或回退。普通本地开发和桌面构建继续使用原生 WebSocket，以免要求这些环境部署 47 上的 bridge；公网构建不修改业务消息格式，也不会执行 `new WebSocket`。
 
 ## Bridge 与 Nginx 设计
 
@@ -123,7 +123,7 @@ SSE location 关闭响应缓冲和缓存，增加适合长连接的读取超时�
 
 ## 部署与回滚
 
-先备份并升级 47 上的 bridge，再更新 Nginx 配置并执行配置检查，随后部署新的前端静态构建。两个域名逐一做聊天和终端验收。
+先备份并升级 47 上的 bridge，再更新 Nginx 配置并执行配置检查，随后用 `VITE_REALTIME_TRANSPORT=http-stream` 生成并部署新的前端静态构建。两个域名逐一做聊天和终端验收。
 
 回滚时恢复 bridge、Nginx 配置和上一版静态目录。回滚不会改动 13、59 的 CloudCLI 服务或 FRP 配置。
 

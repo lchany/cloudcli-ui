@@ -2,6 +2,7 @@ import type { MutableRefObject, RefObject } from 'react';
 import type { FitAddon } from '@xterm/addon-fit';
 import type { Terminal } from '@xterm/xterm';
 
+import type { RealtimeSocket } from '../../../lib/httpStreamSocket';
 import type { Project, ProjectSession } from '../../../types/app';
 
 export type ShellInitMessage = {
@@ -49,7 +50,7 @@ export type UseShellRuntimeOptions = {
 };
 
 export type ShellSharedRefs = {
-  wsRef: MutableRefObject<WebSocket | null>;
+  wsRef: MutableRefObject<RealtimeSocket | null>;
   terminalRef: MutableRefObject<Terminal | null>;
   fitAddonRef: MutableRefObject<FitAddon | null>;
   selectedProjectRef: MutableRefObject<Project | null | undefined>;
@@ -62,7 +63,7 @@ export type ShellSharedRefs = {
 export type UseShellRuntimeResult = {
   terminalContainerRef: RefObject<HTMLDivElement>;
   terminalRef: MutableRefObject<Terminal | null>;
-  wsRef: MutableRefObject<WebSocket | null>;
+  wsRef: MutableRefObject<RealtimeSocket | null>;
   isConnected: boolean;
   isInitialized: boolean;
   isConnecting: boolean;

@@ -6,6 +6,7 @@ import { WebLinksAddon } from '@xterm/addon-web-links';
 import { WebglAddon } from '@xterm/addon-webgl';
 import { Terminal } from '@xterm/xterm';
 
+import type { RealtimeSocket } from '../../../lib/httpStreamSocket';
 import type { Project } from '../../../types/app';
 import { copyTextToClipboard } from '../../../utils/clipboard';
 import {
@@ -61,7 +62,7 @@ type UseShellTerminalOptions = {
   terminalContainerRef: RefObject<HTMLDivElement>;
   terminalRef: MutableRefObject<Terminal | null>;
   fitAddonRef: MutableRefObject<FitAddon | null>;
-  wsRef: MutableRefObject<WebSocket | null>;
+  wsRef: MutableRefObject<RealtimeSocket | null>;
   selectedProject: Project | null | undefined;
   minimal: boolean;
   isRestarting: boolean;

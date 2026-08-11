@@ -1,21 +1,20 @@
 import { IS_PLATFORM } from '../../../shared/utils';
+import { REALTIME_SOCKET_OPEN, type RealtimeSocket } from '../../../lib/httpStreamSocket';
 import { getStoredAuthToken } from '../../../utils/api';
 import type { ShellIncomingMessage, ShellOutgoingMessage } from '../types/types';
 
-export function getShellWebSocketUrl(): string | null {
-  const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-
+export function getShellRealtimeToken(): string | null {
   if (IS_PLATFORM) {
-    return `${protocol}//${window.location.host}/shell`;
+    return null;
   }
 
   const token = getStoredAuthToken();
   if (!token) {
-    console.error('No authentication token found for Shell WebSocket connection');
+    console.error('No authentication token found for Shell realtime connection');
     return null;
   }
 
-  return `${protocol}//${window.location.host}/shell?token=${encodeURIComponent(token)}`;
+  return token;
 }
 
 export function parseShellMessage(payload: string): ShellIncomingMessage | null {
@@ -26,8 +25,8 @@ export function parseShellMessage(payload: string): ShellIncomingMessage | null 
   }
 }
 
-export function sendSocketMessage(ws: WebSocket | null, message: ShellOutgoingMessage): void {
-  if (ws && ws.readyState === WebSocket.OPEN) {
+export function sendSocketMessage(ws: RealtimeSocket | null, message: ShellOutgoingMessage): void {
+  if (ws && ws.readyState === REALTIME_SOCKET_OPEN) {
     ws.send(JSON.stringify(message));
   }
 }

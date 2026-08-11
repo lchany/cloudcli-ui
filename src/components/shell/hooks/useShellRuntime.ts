@@ -2,6 +2,11 @@ import { useCallback, useEffect, useRef } from 'react';
 import type { FitAddon } from '@xterm/addon-fit';
 import type { Terminal } from '@xterm/xterm';
 
+import {
+  REALTIME_SOCKET_CONNECTING,
+  REALTIME_SOCKET_OPEN,
+  type RealtimeSocket,
+} from '../../../lib/httpStreamSocket';
 import type { UseShellRuntimeOptions, UseShellRuntimeResult } from '../types/types';
 
 import { useShellConnection } from './useShellConnection';
@@ -21,7 +26,7 @@ export function useShellRuntime({
   const terminalContainerRef = useRef<HTMLDivElement>(null);
   const terminalRef = useRef<Terminal | null>(null);
   const fitAddonRef = useRef<FitAddon | null>(null);
-  const wsRef = useRef<WebSocket | null>(null);
+  const wsRef = useRef<RealtimeSocket | null>(null);
 
   const selectedProjectRef = useRef(selectedProject);
   const selectedSessionRef = useRef(selectedSession);
@@ -46,8 +51,8 @@ export function useShellRuntime({
     }
 
     if (
-      activeSocket.readyState === WebSocket.OPEN ||
-      activeSocket.readyState === WebSocket.CONNECTING
+      activeSocket.readyState === REALTIME_SOCKET_OPEN ||
+      activeSocket.readyState === REALTIME_SOCKET_CONNECTING
     ) {
       activeSocket.close();
     }

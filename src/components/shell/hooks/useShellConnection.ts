@@ -3,16 +3,19 @@ import type { MutableRefObject } from 'react';
 import type { FitAddon } from '@xterm/addon-fit';
 import type { Terminal } from '@xterm/xterm';
 
+import { IS_PLATFORM } from '../../../shared/utils';
 import type { Project, ProjectSession } from '../../../types/app';
+import type { RealtimeSocket } from '../../../lib/httpStreamSocket';
+import { createRealtimeSocket } from '../../../lib/realtimeSocket';
 import { TERMINAL_INIT_DELAY_MS } from '../constants/constants';
-import { getShellWebSocketUrl, parseShellMessage, sendSocketMessage } from '../utils/socket';
+import { getShellRealtimeToken, parseShellMessage, sendSocketMessage } from '../utils/socket';
 
 const ANSI_ESCAPE_REGEX =
   /(?:\u001B\[[0-?]*[ -/]*[@-~]|\u009B[0-?]*[ -/]*[@-~]|\u001B\][^\u0007\u001B]*(?:\u0007|\u001B\\)|\u009D[^\u0007\u009C]*(?:\u0007|\u009C)|\u001B[PX^_][^\u001B]*\u001B\\|[\u0090\u0098\u009E\u009F][^\u009C]*\u009C|\u001B[@-Z\\-_])/g;
 const PROCESS_EXIT_REGEX = /Process exited with code (\d+)/;
 
 type UseShellConnectionOptions = {
-  wsRef: MutableRefObject<WebSocket | null>;
+  wsRef: MutableRefObject<RealtimeSocket | null>;
   terminalRef: MutableRefObject<Terminal | null>;
   fitAddonRef: MutableRefObject<FitAddon | null>;
   selectedProjectRef: MutableRefObject<Project | null | undefined>;
@@ -109,8 +112,8 @@ export function useShellConnection({
       }
 
       try {
-        const wsUrl = getShellWebSocketUrl();
-        if (!wsUrl) {
+        const realtimeToken = getShellRealtimeToken();
+        if (!IS_PLATFORM && !realtimeToken) {
           connectingRef.current = false;
           setIsConnecting(false);
           return;
@@ -118,7 +121,7 @@ export function useShellConnection({
 
         connectingRef.current = true;
 
-        const socket = new WebSocket(wsUrl);
+        const socket = createRealtimeSocket('shell', realtimeToken);
         wsRef.current = socket;
 
         socket.onopen = () => {

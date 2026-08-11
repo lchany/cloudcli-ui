@@ -9,6 +9,8 @@ import {
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { Terminal } from '@xterm/xterm';
+
+import type { RealtimeSocket } from '../../../../lib/httpStreamSocket';
 import { sendSocketMessage } from '../../utils/socket';
 
 type Shortcut =
@@ -37,7 +39,7 @@ const ARROW_ICONS = {
 } as const;
 
 type TerminalShortcutsPanelProps = {
-  wsRef: MutableRefObject<WebSocket | null>;
+  wsRef: MutableRefObject<RealtimeSocket | null>;
   terminalRef: MutableRefObject<Terminal | null>;
   isConnected: boolean;
   bottomOffset?: string;

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { MutableRefObject } from 'react';
 
+import type { RealtimeSocket } from '../../../lib/httpStreamSocket';
 import { authenticatedFetch } from '../../../utils/api';
 import type { MarkSessionIdle, SessionActivityMap } from '../../../hooks/useSessionProtection';
 import type { Project, ProjectSession, LLMProvider } from '../../../types/app';
@@ -18,7 +19,7 @@ interface UseChatSessionStateArgs {
   isActive: boolean;
   selectedProject: Project | null;
   selectedSession: ProjectSession | null;
-  ws: WebSocket | null;
+  ws: RealtimeSocket | null;
   sendMessage: (message: unknown) => void;
   externalMessageUpdate?: number;
   newSessionTrigger?: number;
