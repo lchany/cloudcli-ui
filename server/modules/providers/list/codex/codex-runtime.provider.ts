@@ -13,7 +13,14 @@
  * - getActiveCodexSessions() - List all active sessions
  */
 
-import { Codex } from '@openai/codex-sdk';
+import {
+  Codex,
+  type ApprovalMode,
+  type ModelReasoningEffort,
+  type SandboxMode,
+  type Thread,
+  type ThreadOptions,
+} from '@openai/codex-sdk';
 
 import {
   appendFilesInputTag,
@@ -21,16 +28,44 @@ import {
   normalizeImageDescriptors
 } from '@/shared/image-attachments.js';
 import { notifyRunFailed, notifyRunStopped } from '@/modules/notifications/index.js';
+import { resolveCodexOptions } from '@/modules/providers/list/codex/codex-client.js';
 import { createCompleteMessage, createNormalizedMessage } from '@/shared/utils.js';
+import type {
+  AnyRecord,
+  ProviderRuntimeContext,
+  ProviderRuntimeWriter,
+} from '@/shared/types.js';
 
-const activeCodexSessions = new Map();
+type CodexRunOptions = AnyRecord & {
+  sessionId?: string;
+  sessionSummary?: string;
+  cwd?: string;
+  projectPath?: string;
+  model?: string;
+  effort?: string;
+  images?: unknown;
+  files?: unknown;
+  permissionMode?: string;
+};
 
-function readUsageNumber(value) {
+type ActiveCodexSession = {
+  thread: Thread;
+  codex: Codex;
+  status: 'running' | 'aborted' | 'completed';
+  abortController: AbortController;
+  startedAt: string;
+};
+
+const activeCodexSessions = new Map<string, ActiveCodexSession>();
+const sendRunFailedNotification = notifyRunFailed as (input: AnyRecord) => unknown;
+const sendRunStoppedNotification = notifyRunStopped as (input: AnyRecord) => unknown;
+
+function readUsageNumber(value: unknown): number {
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
-function extractCodexTokenBudget(event) {
+function extractCodexTokenBudget(event: AnyRecord) {
   const info = event?.info || event?.payload?.info || event?.usage?.info;
   const usage = info?.total_token_usage || event?.usage?.total_token_usage || event?.usage;
   if (!usage || typeof usage !== 'object') {
@@ -58,7 +93,7 @@ function extractCodexTokenBudget(event) {
  * @param {object} event - SDK event
  * @returns {object} - Transformed event for WebSocket
  */
-function transformCodexEvent(event) {
+function transformCodexEvent(event: AnyRecord): AnyRecord {
   // Map SDK event types to a consistent format
   switch (event.type) {
     case 'item.started':
@@ -196,7 +231,10 @@ function transformCodexEvent(event) {
  * @param {string} permissionMode - 'default', 'acceptEdits', or 'bypassPermissions'
  * @returns {object} - { sandboxMode, approvalPolicy }
  */
-function mapPermissionModeToCodexOptions(permissionMode) {
+function mapPermissionModeToCodexOptions(permissionMode: string): {
+  sandboxMode: SandboxMode;
+  approvalPolicy: ApprovalMode;
+} {
   switch (permissionMode) {
     case 'acceptEdits':
       return {
@@ -223,7 +261,12 @@ function mapPermissionModeToCodexOptions(permissionMode) {
  * @param {object} options - Options including cwd, sessionId, model, permissionMode
  * @param {WebSocket|object} ws - WebSocket connection or response writer
  */
-export async function queryCodex(command, options = {}, ws, context) {
+export async function queryCodex(
+  command: string,
+  options: CodexRunOptions = {},
+  ws: ProviderRuntimeWriter,
+  context: ProviderRuntimeContext,
+): Promise<void> {
   const {
     sessionId,
     sessionSummary,
@@ -251,8 +294,8 @@ export async function queryCodex(command, options = {}, ws, context) {
     ? effort
     : undefined;
 
-  let codex;
-  let thread;
+  let codex: Codex;
+  let thread: Thread;
   // Provider-native thread id (starts as the resume id, or is captured from
   // the stream for brand-new sessions).
   let capturedSessionId = providerSessionId;
@@ -264,15 +307,15 @@ export async function queryCodex(command, options = {}, ws, context) {
   const sessionKey = () => sessionId || capturedSessionId || null;
 
   try {
-    codex = new Codex();
+    codex = new Codex(resolveCodexOptions());
 
-    const threadOptions = {
+    const threadOptions: ThreadOptions = {
       workingDirectory,
       skipGitRepoCheck: true,
       sandboxMode,
       approvalPolicy,
       model: resolvedModel,
-      modelReasoningEffort: resolvedEffort,
+      modelReasoningEffort: resolvedEffort as ModelReasoningEffort | undefined,
     };
 
     if (providerSessionId) {
@@ -281,7 +324,7 @@ export async function queryCodex(command, options = {}, ws, context) {
       thread = codex.startThread(threadOptions);
     }
 
-    const registerSession = (id) => {
+    const registerSession = (id: string | null) => {
       if (!id) {
         return;
       }
@@ -311,7 +354,7 @@ export async function queryCodex(command, options = {}, ws, context) {
     for await (const event of streamedTurn.events) {
       // Capture thread/session id lazily from the stream (Codex emits this asynchronously).
       if (event.type === 'thread.started') {
-        const discoveredSessionId = event.thread_id || event.id || null;
+        const discoveredSessionId = event.thread_id || null;
         if (discoveredSessionId && !capturedSessionId) {
           capturedSessionId = discoveredSessionId;
           registerSession(sessionKey());
@@ -331,8 +374,9 @@ export async function queryCodex(command, options = {}, ws, context) {
       if (abortController.signal.aborted) {
         break;
       }
-      if (sessionKey()) {
-        const session = activeCodexSessions.get(sessionKey());
+      const currentSessionKey = sessionKey();
+      if (currentSessionKey) {
+        const session = activeCodexSessions.get(currentSessionKey);
         if (session?.status === 'aborted') {
           break;
         }
@@ -353,7 +397,7 @@ export async function queryCodex(command, options = {}, ws, context) {
       if (event.type === 'turn.failed' && !terminalFailure) {
         terminalFailure = event.error || new Error('Turn failed');
         // Notifications are app-facing, so they carry the app session id.
-        notifyRunFailed({
+        sendRunFailedNotification({
           userId: ws?.userId || null,
           provider: 'codex',
           sessionId: sessionId || capturedSessionId || null,
@@ -373,7 +417,8 @@ export async function queryCodex(command, options = {}, ws, context) {
 
     // Send the terminal completion event — skipped for aborted runs, whose
     // terminal `complete` (aborted: true) was already sent by abort-session.
-    const runSession = sessionKey() ? activeCodexSessions.get(sessionKey()) : null;
+    const currentSessionKey = sessionKey();
+    const runSession = currentSessionKey ? activeCodexSessions.get(currentSessionKey) : null;
     const runAborted = runSession?.status === 'aborted' || abortController.signal.aborted;
     if (!runAborted) {
       sendMessage(ws, createCompleteMessage({
@@ -383,7 +428,7 @@ export async function queryCodex(command, options = {}, ws, context) {
         exitCode: terminalFailure ? 1 : 0,
       }));
       if (!terminalFailure) {
-        notifyRunStopped({
+        sendRunStoppedNotification({
           userId: ws?.userId || null,
           provider: 'codex',
           sessionId: sessionId || capturedSessionId || null,
@@ -393,12 +438,15 @@ export async function queryCodex(command, options = {}, ws, context) {
       }
     }
 
-  } catch (error) {
-    const session = sessionKey() ? activeCodexSessions.get(sessionKey()) : null;
+  } catch (error: unknown) {
+    const errorName = error instanceof Error ? error.name : '';
+    const errorMessage = error instanceof Error ? error.message : String(error);
+    const currentSessionKey = sessionKey();
+    const session = currentSessionKey ? activeCodexSessions.get(currentSessionKey) : null;
     const wasAborted =
       session?.status === 'aborted' ||
-      error?.name === 'AbortError' ||
-      String(error?.message || '').toLowerCase().includes('aborted');
+      errorName === 'AbortError' ||
+      errorMessage.toLowerCase().includes('aborted');
 
     if (!wasAborted) {
       console.error('[Codex] Error:', error);
@@ -407,7 +455,7 @@ export async function queryCodex(command, options = {}, ws, context) {
       const installed = await context.isProviderInstalled();
       const errorContent = !installed
         ? 'Codex CLI is not configured. Please set up authentication first.'
-        : error.message;
+        : errorMessage;
 
       sendMessage(ws, createNormalizedMessage({ kind: 'error', content: errorContent, sessionId: capturedSessionId || sessionId || null, provider: 'codex' }));
       sendMessage(ws, createCompleteMessage({
@@ -416,7 +464,7 @@ export async function queryCodex(command, options = {}, ws, context) {
         exitCode: 1,
       }));
       if (!terminalFailure) {
-        notifyRunFailed({
+        sendRunFailedNotification({
           userId: ws?.userId || null,
           provider: 'codex',
           sessionId: sessionId || capturedSessionId || null,
@@ -428,8 +476,9 @@ export async function queryCodex(command, options = {}, ws, context) {
 
   } finally {
     // Update session status
-    if (sessionKey()) {
-      const session = activeCodexSessions.get(sessionKey());
+    const currentSessionKey = sessionKey();
+    if (currentSessionKey) {
+      const session = activeCodexSessions.get(currentSessionKey);
       if (session) {
         session.status = session.status === 'aborted' ? 'aborted' : 'completed';
       }
@@ -442,7 +491,7 @@ export async function queryCodex(command, options = {}, ws, context) {
  * @param {string} sessionId - Session ID to abort
  * @returns {boolean} - Whether abort was successful
  */
-export function abortCodexSession(sessionId) {
+export function abortCodexSession(sessionId: string): boolean {
   const session = activeCodexSessions.get(sessionId);
 
   if (!session) {
@@ -464,7 +513,7 @@ export function abortCodexSession(sessionId) {
  * @param {string} sessionId - Session ID to check
  * @returns {boolean} - Whether session is active
  */
-export function isCodexSessionActive(sessionId) {
+export function isCodexSessionActive(sessionId: string): boolean {
   const session = activeCodexSessions.get(sessionId);
   return session?.status === 'running';
 }
@@ -473,7 +522,11 @@ export function isCodexSessionActive(sessionId) {
  * Get all active sessions
  * @returns {Array} - Array of active session info
  */
-export function getActiveCodexSessions() {
+export function getActiveCodexSessions(): Array<{
+  id: string;
+  status: ActiveCodexSession['status'];
+  startedAt: string;
+}> {
   const sessions = [];
 
   for (const [id, session] of activeCodexSessions.entries()) {
@@ -499,7 +552,7 @@ export const codexRuntime = {
  * @param {WebSocket|object} ws - WebSocket or response writer
  * @param {object} data - Data to send
  */
-function sendMessage(ws, data) {
+function sendMessage(ws: ProviderRuntimeWriter, data: unknown): void {
   try {
     if (ws.isSSEStreamWriter || ws.isWebSocketWriter) {
       // Writer handles stringification (SSEStreamWriter or WebSocketWriter)
