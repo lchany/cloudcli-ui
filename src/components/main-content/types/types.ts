@@ -1,5 +1,6 @@
 import type { Dispatch, SetStateAction } from 'react';
 
+import type { RealtimeSocket } from '../../../lib/httpStreamSocket';
 import type { AppTab, Project, ProjectSession } from '../../../types/app';
 import type {
   MarkSessionIdle,
@@ -43,7 +44,7 @@ export type MainContentProps = {
   selectedSession: ProjectSession | null;
   activeTab: AppTab;
   setActiveTab: Dispatch<SetStateAction<AppTab>>;
-  ws: WebSocket | null;
+  ws: RealtimeSocket | null;
   sendMessage: (message: unknown) => void;
   isMobile: boolean;
   onMenuClick: () => void;

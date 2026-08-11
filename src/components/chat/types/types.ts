@@ -1,3 +1,4 @@
+import type { RealtimeSocket } from '../../../lib/httpStreamSocket';
 import type { Project, ProjectSession, LLMProvider } from '../../../types/app';
 import type {
   MarkSessionIdle,
@@ -125,7 +126,7 @@ export type SessionEstablishedContext = {
 export interface ChatInterfaceProps {
   selectedProject: Project | null;
   selectedSession: ProjectSession | null;
-  ws: WebSocket | null;
+  ws: RealtimeSocket | null;
   sendMessage: (message: unknown) => void;
   onFileOpen?: (filePath: string, diffInfo?: any) => void;
   onInputFocusChange?: (focused: boolean) => void;

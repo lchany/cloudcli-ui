@@ -1,6 +1,12 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+
 import { useAuth } from '../components/auth/context/AuthContext';
 import { IS_PLATFORM } from '../constants/config';
+import {
+  REALTIME_SOCKET_OPEN,
+  type RealtimeSocket,
+} from '../lib/httpStreamSocket';
+import { createRealtimeSocket } from '../lib/realtimeSocket';
 import { expireAuthSession, isAuthTokenExpired } from '../utils/api';
 
 /**
@@ -21,7 +27,7 @@ export type ServerEvent = {
 type ServerEventListener = (event: ServerEvent) => void;
 
 type WebSocketContextType = {
-  ws: WebSocket | null;
+  ws: RealtimeSocket | null;
   sendMessage: (message: unknown) => void;
   /**
    * Subscribes to every websocket frame. Returns an unsubscribe function.
@@ -52,19 +58,18 @@ export const useWebSocket = () => {
   return context;
 };
 
-const buildWebSocketUrl = (token: string | null) => {
-  const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-  if (IS_PLATFORM) return `${protocol}//${window.location.host}/ws`; // Platform mode: Use same domain as the page (goes through proxy)
+const getRealtimeToken = (token: string | null) => {
+  if (IS_PLATFORM) return null;
   if (!token) return null;
   if (isAuthTokenExpired(token)) {
     expireAuthSession();
     return null;
   }
-  return `${protocol}//${window.location.host}/ws?token=${encodeURIComponent(token)}`; // OSS mode: Use same host:port that served the page
+  return token;
 };
 
 const useWebSocketProviderState = (): WebSocketContextType => {
-  const wsRef = useRef<WebSocket | null>(null);
+  const wsRef = useRef<RealtimeSocket | null>(null);
   const unmountedRef = useRef(false); // Track if component is unmounted
   const hasConnectedRef = useRef(false); // Track if we've ever connected (to detect reconnects)
   /**
@@ -122,12 +127,12 @@ const useWebSocketProviderState = (): WebSocketContextType => {
     if (unmountedRef.current) return; // Prevent connection if unmounted
     if (!IS_PLATFORM && (isAuthLoading || !user)) return;
     try {
-      // Construct WebSocket URL
-      const wsUrl = buildWebSocketUrl(token);
+      const realtimeToken = getRealtimeToken(token);
+      if (!IS_PLATFORM && !realtimeToken) {
+        return console.warn('No authentication token found for realtime connection');
+      }
 
-      if (!wsUrl) return console.warn('No authentication token found for WebSocket connection');
-
-      const websocket = new WebSocket(wsUrl);
+      const websocket = createRealtimeSocket('ws', realtimeToken);
       // Store connecting sockets too, so a token refresh can close them before
       // their handshake completes with stale credentials.
       wsRef.current = websocket;
@@ -143,7 +148,10 @@ const useWebSocketProviderState = (): WebSocketContextType => {
 
       websocket.onmessage = (event) => {
         try {
-          const data = JSON.parse(event.data) as ServerEvent;
+          const rawData = typeof event.data === 'string'
+            ? event.data
+            : new TextDecoder().decode(event.data);
+          const data = JSON.parse(rawData) as ServerEvent;
           dispatch(data);
         } catch (error) {
           console.error('Error parsing WebSocket message:', error);
@@ -175,7 +183,7 @@ const useWebSocketProviderState = (): WebSocketContextType => {
 
   const sendMessage = useCallback((message: unknown) => {
     const socket = wsRef.current;
-    if (socket && socket.readyState === WebSocket.OPEN) {
+    if (socket && socket.readyState === REALTIME_SOCKET_OPEN) {
       socket.send(JSON.stringify(message));
     } else {
       console.warn('WebSocket not connected');

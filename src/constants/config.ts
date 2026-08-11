@@ -5,6 +5,13 @@
 export const IS_PLATFORM = import.meta.env.VITE_IS_PLATFORM === 'true';
 
 /**
+ * Public ingress deployments can opt into the HTTP/SSE realtime bridge.
+ * This is an explicit build-time choice, never a runtime probe or fallback.
+ */
+export const USE_HTTP_STREAM_TRANSPORT =
+  import.meta.env.VITE_REALTIME_TRANSPORT === 'http-stream';
+
+/**
  * For empty shell instances where no project is provided,
  * we use a default project object to ensure the shell can still function.
  * This prevents errors related to missing project data.

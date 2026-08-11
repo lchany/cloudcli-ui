@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 
 import { clearQueuedMessage, readQueuedMessage } from '../components/chat/utils/chatStorage';
+import { REALTIME_SOCKET_OPEN, type RealtimeSocket } from '../lib/httpStreamSocket';
 
 import type { MarkSessionProcessing, SessionActivityMap } from './useSessionProtection';
 
@@ -12,7 +13,7 @@ interface UseQueuedMessageAutoSendArgs {
    * so this hook never touches it.
    */
   activeSessionId: string | null;
-  ws: WebSocket | null;
+  ws: RealtimeSocket | null;
   sendMessage: (message: unknown) => void;
   markSessionProcessing: MarkSessionProcessing;
 }
@@ -53,7 +54,7 @@ export function useQueuedMessageAutoSend({
 
       // A closed socket would drop the send silently; keep the draft so the
       // composer (or a later completion) can retry once we're connected.
-      if (!ws || ws.readyState !== WebSocket.OPEN) {
+      if (!ws || ws.readyState !== REALTIME_SOCKET_OPEN) {
         continue;
       }
 
