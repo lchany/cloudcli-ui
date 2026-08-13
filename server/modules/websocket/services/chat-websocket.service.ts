@@ -223,8 +223,10 @@ async function handleChatSend(
     images: uniqueAttachments.filter(isImageAttachmentDescriptor),
     files: uniqueAttachments.filter((descriptor) => !isImageAttachmentDescriptor(descriptor)),
     sessionId,
-    cwd: clientOptions.cwd ?? session.project_path ?? undefined,
-    projectPath: session.project_path ?? clientOptions.projectPath,
+    // The session row is the trusted project boundary. A browser must not be
+    // able to redirect a provider process to an arbitrary server directory.
+    cwd: session.project_path ?? undefined,
+    projectPath: session.project_path ?? undefined,
   };
 
   try {

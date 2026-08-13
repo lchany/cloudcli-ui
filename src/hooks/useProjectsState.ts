@@ -705,14 +705,13 @@ export function useProjectsState({
         return;
       }
 
-      // The transcript of the currently viewed session changed on disk while
-      // no run is active here (e.g. edited from another client or the CLI):
-      // signal the chat view to reload its messages.
+      // The transcript of the currently viewed session changed on disk. This
+      // may come from this UI's app-server or an independent Codex CLI process,
+      // so always reload even while a local run is active.
       const currentSelectedSession = selectedSessionRef.current;
       if (
         currentSelectedSession
         && upsert.sessionId === currentSelectedSession.id
-        && !activeSessionsRef.current.has(upsert.sessionId)
       ) {
         setExternalMessageUpdate((prev) => prev + 1);
       } else {

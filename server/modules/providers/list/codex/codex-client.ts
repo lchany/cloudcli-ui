@@ -1,10 +1,36 @@
-import type { CodexOptions } from '@openai/codex-sdk';
+import path from 'node:path';
 
-/** Maps the deployment's configured Codex wrapper into the SDK spawn option. */
-export function resolveCodexOptions(
+export type CodexLaunchSpec = {
+  command: string;
+  args: string[];
+};
+
+const SAFE_NETWORK_NAMESPACE = /^[A-Za-z0-9_.-]+$/;
+
+/** Resolves the CloudCLI-owned Codex app-server process command and argument vector. */
+export function resolveCodexLaunchSpec(
   environment: NodeJS.ProcessEnv = process.env,
-): CodexOptions {
-  const codexPathOverride = environment.CLOUDCLI_CODEX_PATH?.trim();
+): CodexLaunchSpec {
+  const configuredPath = environment.CLOUDCLI_CODEX_PATH?.trim();
+  const codexPath = configuredPath || 'codex';
+  const networkNamespace = environment.CLOUDCLI_CODEX_NETWORK_NAMESPACE?.trim();
 
-  return codexPathOverride ? { codexPathOverride } : {};
+  if (configuredPath && !path.isAbsolute(configuredPath)) {
+    throw new Error('CLOUDCLI_CODEX_PATH must be an absolute executable path');
+  }
+  if (networkNamespace && !SAFE_NETWORK_NAMESPACE.test(networkNamespace)) {
+    throw new Error('CLOUDCLI_CODEX_NETWORK_NAMESPACE contains unsupported characters');
+  }
+
+  if (networkNamespace) {
+    return {
+      command: '/usr/sbin/ip',
+      args: ['netns', 'exec', networkNamespace, codexPath, 'app-server', '--stdio'],
+    };
+  }
+
+  return {
+    command: codexPath,
+    args: ['app-server', '--stdio'],
+  };
 }
