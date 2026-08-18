@@ -11,6 +11,7 @@ import { useChatSessionState } from '../hooks/useChatSessionState';
 import { useChatRealtimeHandlers } from '../hooks/useChatRealtimeHandlers';
 import { useChatComposerState } from '../hooks/useChatComposerState';
 import { useSessionStore } from '../../../stores/useSessionStore';
+import { SubagentDrawer, useSubagentDrawer } from '../subagents';
 
 import ChatMessagesPane from './subcomponents/ChatMessagesPane';
 import ChatComposer from './subcomponents/ChatComposer';
@@ -92,6 +93,9 @@ function ChatInterface({
     selectedSession,
     selectedProject,
   });
+  const subagentDrawer = useSubagentDrawer(
+    provider === 'codex' ? selectedSession?.id || null : null,
+  );
 
   const {
     chatMessages,
@@ -375,6 +379,7 @@ function ChatInterface({
           showRawParameters={showRawParameters}
           showThinking={showThinking}
           selectedProject={selectedProject}
+          onOpenSubagent={subagentDrawer.open}
         />
 
         <div className="relative flex-shrink-0">
@@ -461,6 +466,8 @@ function ChatInterface({
         />
         </div>
       </div>
+
+      <SubagentDrawer controller={subagentDrawer} />
 
       <CommandResultModal
         payload={commandModalPayload}

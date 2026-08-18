@@ -90,7 +90,7 @@ const DialogTrigger = React.forwardRef<HTMLButtonElement, React.ButtonHTMLAttrib
 DialogTrigger.displayName = 'DialogTrigger';
 
 interface DialogContentProps extends React.HTMLAttributes<HTMLDivElement> {
-  onEscapeKeyDown?: () => void;
+  onEscapeKeyDown?: (event: KeyboardEvent) => void;
   onPointerDownOutside?: () => void;
   wrapperClassName?: string;
 }
@@ -121,8 +121,10 @@ const DialogContent = React.forwardRef<HTMLDivElement, DialogContentProps>(
       const handleKeyDown = (e: KeyboardEvent) => {
         if (e.key === 'Escape') {
           e.stopPropagation();
-          onEscapeKeyDown?.();
-          onOpenChange(false);
+          onEscapeKeyDown?.(e);
+          if (!e.defaultPrevented) {
+            onOpenChange(false);
+          }
           return;
         }
 

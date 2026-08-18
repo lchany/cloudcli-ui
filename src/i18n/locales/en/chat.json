@@ -244,5 +244,20 @@
   },
   "tasks": {
     "nextTaskPrompt": "Start the next task"
+  },
+  "subagents": {
+    "title": "Codex sub-agent",
+    "viewDetails": "View sub-agent details",
+    "nested": "Nested sub-agents",
+    "noMessages": "This sub-agent has no visible messages yet.",
+    "readOnly": "Direct input is unavailable in this Codex version. This thread is read-only.",
+    "inputUnavailable": "Direct input is temporarily unavailable.",
+    "loading": "Loading sub-agent…",
+    "waiting": "Waiting for thread data…",
+    "retry": "Retry",
+    "resize": "Resize sub-agent drawer",
+    "back": "Back to parent sub-agent",
+    "refresh": "Refresh sub-agent",
+    "close": "Close sub-agent"
   }
 }

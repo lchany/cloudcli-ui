@@ -83,6 +83,10 @@ export interface NormalizedMessage {
   actualSessionId?: string;
   parentToolUseId?: string;
   subagentTools?: unknown[];
+  subagentThreadId?: string;
+  subagentParentThreadId?: string;
+  subagentNickname?: string;
+  subagentRole?: string;
   isFinal?: boolean;
   // Cursor-specific ordering
   sequence?: number;
