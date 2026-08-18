@@ -126,8 +126,8 @@ Provider route 只负责参数解析和响应包装。Codex app-server 调用、
 
 ```text
 GET /api/providers/codex/sessions/:parentSessionId/subagents
-GET /api/providers/codex/subagents/:threadId?includeTurns=true
-POST /api/providers/codex/subagents/:threadId/input
+GET /api/providers/codex/sessions/:parentSessionId/subagents/:threadId
+POST /api/providers/codex/sessions/:parentSessionId/subagents/:threadId/input
 ```
 
 列表响应包含直接子线程的轻量摘要：
@@ -190,9 +190,9 @@ type SubagentDrawerState = {
 
 ### 活动线程刷新
 
-第一版以 `thread/read(includeTurns: true)` 作为权威快照。运行中的抽屉可以复用现有实时连接触发失效刷新；若当前事件流无法可靠标识子 `threadId`，采用仅在抽屉可见且线程运行时生效的有限轮询。线程进入终态后停止轮询。
+第一版以 `thread/read(includeTurns: true)` 作为权威快照。仅在抽屉可见且子线程处于活动状态时执行有限轮询；线程进入 `idle`、`notLoaded` 或错误终态后停止轮询。第一版不同时维护实时追加和全量覆盖两套状态。
 
-实现阶段必须选择并测试一种刷新策略，不能同时保留相互竞争的实时追加和全量覆盖逻辑。
+直接输入复用父会话当前存活的 Codex app-server client。活动 turn 使用 `turn/steer`，空闲但仍加载的线程使用 `turn/start`。父会话没有活动 client、子线程未加载或 `canAcceptDirectInput` 不为 `true` 时，接口返回 `409`，抽屉保持只读。
 
 ### 错误处理
 
