@@ -5,6 +5,11 @@ type NormalizeProviderMessage = (
   sessionId: string | null,
 ) => NormalizedMessage[];
 
+export type CodexThreadRelationshipContext = {
+  parentThreadId?: string;
+  directChildThreadIds: ReadonlySet<string>;
+};
+
 function textFromUserContent(content: unknown): string {
   if (typeof content === 'string') {
     return content;
@@ -44,12 +49,25 @@ function resultContent(value: unknown): string {
 export class CodexThreadItemNormalizer {
   constructor(private readonly normalizeProviderMessage: NormalizeProviderMessage) {}
 
-  normalize(item: AnyRecord, threadId: string): NormalizedMessage[] {
-    const adapted = this.adapt(item);
+  normalize(
+    item: AnyRecord,
+    threadId: string,
+    relationships?: CodexThreadRelationshipContext,
+  ): NormalizedMessage[] {
+    const adapted = this.adapt(item, relationships);
     return adapted.flatMap((raw) => this.normalizeProviderMessage(raw, threadId));
   }
 
-  private adapt(item: AnyRecord): AnyRecord[] {
+  private unknownItem(item: AnyRecord, id?: string): AnyRecord[] {
+    return item.type
+      ? [{ type: 'item', itemType: item.type, uuid: id, item }]
+      : [];
+  }
+
+  private adapt(
+    item: AnyRecord,
+    relationships?: CodexThreadRelationshipContext,
+  ): AnyRecord[] {
     const id = typeof item.id === 'string' ? item.id : undefined;
     switch (item.type) {
       case 'userMessage':
@@ -135,8 +153,17 @@ export class CodexThreadItemNormalizer {
         }];
       case 'collabAgentToolCall': {
         const childThreadId = Array.isArray(item.receiverThreadIds)
-          ? item.receiverThreadIds.find((value: unknown) => typeof value === 'string')
+          ? item.receiverThreadIds.find((value: unknown): value is string => (
+              typeof value === 'string'
+              && relationships?.directChildThreadIds.has(value) === true
+            ))
           : undefined;
+        const targetsParent = Array.isArray(item.receiverThreadIds)
+          && typeof relationships?.parentThreadId === 'string'
+          && item.receiverThreadIds.includes(relationships.parentThreadId);
+        if (!childThreadId) {
+          return targetsParent ? [] : this.unknownItem(item, id);
+        }
         return [{
           type: 'tool_use',
           uuid: id,
@@ -151,7 +178,15 @@ export class CodexThreadItemNormalizer {
           subagentParentThreadId: item.senderThreadId,
         }];
       }
-      case 'subAgentActivity':
+      case 'subAgentActivity': {
+        const agentThreadId = typeof item.agentThreadId === 'string'
+          ? item.agentThreadId
+          : undefined;
+        if (!agentThreadId || !relationships?.directChildThreadIds.has(agentThreadId)) {
+          return agentThreadId === relationships?.parentThreadId
+            ? []
+            : this.unknownItem(item, id);
+        }
         return [{
           type: 'tool_use',
           uuid: id,
@@ -161,13 +196,12 @@ export class CodexThreadItemNormalizer {
             description: item.agentPath || 'Codex sub-agent',
             status: item.kind,
           },
-          subagentThreadId: item.agentThreadId,
+          subagentThreadId: agentThreadId,
           subagentNickname: item.agentPath,
         }];
+      }
       default:
-        return item.type
-          ? [{ type: 'item', itemType: item.type, uuid: id, item }]
-          : [];
+        return this.unknownItem(item, id);
     }
   }
 }

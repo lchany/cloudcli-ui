@@ -5,6 +5,7 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
 import { SubagentComposer } from './SubagentComposer';
+import { shouldRenderSubagentInlineResult } from './subagentPresentation';
 import { SubagentThreadState } from './SubagentThreadState';
 
 test('renders the protocol-gated read-only composer', () => {
@@ -43,4 +44,10 @@ test('renders nested child navigation', () => {
   assert.match(html, /Nested sub-agents/);
   assert.match(html, /Verifier/);
   assert.match(html, /active/);
+});
+
+test('hides inline results when a dedicated sub-agent thread is available', () => {
+  assert.equal(shouldRenderSubagentInlineResult(true, true, 'child-1'), false);
+  assert.equal(shouldRenderSubagentInlineResult(true, true), true);
+  assert.equal(shouldRenderSubagentInlineResult(false, true, 'child-1'), false);
 });

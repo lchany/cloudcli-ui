@@ -2,6 +2,7 @@ import React from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type { SubagentChildTool, SubagentOpenHandler } from '../../types/types';
+import { shouldRenderSubagentInlineResult } from '../../subagents/subagentPresentation';
 import { Collapsible, CollapsibleTrigger, CollapsibleContent } from '../../../../shared/view/ui';
 
 import { CollapsibleSection } from './CollapsibleSection';
@@ -144,7 +145,11 @@ export const SubagentContainer: React.FC<SubagentContainerProps> = ({
         )}
 
         {/* Final result */}
-        {isComplete && toolResult && (
+        {shouldRenderSubagentInlineResult(
+          isComplete,
+          Boolean(toolResult),
+          subagentThreadId,
+        ) && toolResult && (
           <div className="mt-2 text-xs text-muted-foreground">
             {(() => {
               let content = toolResult.content;

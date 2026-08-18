@@ -78,6 +78,10 @@ test('normalizes tools and pairs tools that expose output', () => {
 });
 
 test('attaches verified child identifiers to collaboration items', () => {
+  const relationships = {
+    parentThreadId: 'ancestor-1',
+    directChildThreadIds: new Set(['child-1', 'child-2']),
+  };
   const spawned = normalizer.normalize({
     type: 'collabAgentToolCall',
     id: 'collab-1',
@@ -87,14 +91,14 @@ test('attaches verified child identifiers to collaboration items', () => {
     prompt: 'Inspect tests',
     status: 'completed',
     agentsStates: {},
-  }, 'parent-1');
+  }, 'parent-1', relationships);
   const activity = normalizer.normalize({
     type: 'subAgentActivity',
     id: 'activity-1',
     agentThreadId: 'child-2',
     agentPath: 'reviewer',
     kind: 'started',
-  }, 'parent-1');
+  }, 'parent-1', relationships);
 
   assert.equal(spawned[0]?.toolName, 'Task');
   assert.equal(spawned[0]?.subagentThreadId, 'child-1');
@@ -102,6 +106,48 @@ test('attaches verified child identifiers to collaboration items', () => {
   assert.equal(activity[0]?.toolName, 'Task');
   assert.equal(activity[0]?.subagentThreadId, 'child-2');
   assert.equal(activity[0]?.subagentNickname, 'reviewer');
+});
+
+test('hides collaboration activity directed back to the parent thread', () => {
+  const relationships = {
+    parentThreadId: 'parent-1',
+    directChildThreadIds: new Set(['grandchild-1']),
+  };
+  const message = normalizer.normalize({
+    type: 'collabAgentToolCall',
+    id: 'collab-parent',
+    senderThreadId: 'child-1',
+    receiverThreadIds: ['parent-1'],
+    tool: 'sendMessage',
+    prompt: 'result',
+    status: 'completed',
+  }, 'child-1', relationships);
+  const activity = normalizer.normalize({
+    type: 'subAgentActivity',
+    id: 'activity-parent',
+    agentThreadId: 'parent-1',
+    agentPath: '/root',
+    kind: 'messageSent',
+  }, 'child-1', relationships);
+
+  assert.deepEqual(message, []);
+  assert.deepEqual(activity, []);
+});
+
+test('does not invent navigation for collaboration with an unknown thread', () => {
+  const unknown = normalizer.normalize({
+    type: 'subAgentActivity',
+    id: 'activity-unknown',
+    agentThreadId: 'unknown-1',
+    agentPath: 'unknown',
+    kind: 'started',
+  }, 'child-1', {
+    parentThreadId: 'parent-1',
+    directChildThreadIds: new Set(['grandchild-1']),
+  });
+
+  assert.equal(unknown.length, 1);
+  assert.equal(unknown[0]?.subagentThreadId, undefined);
 });
 
 test('uses a safe visible fallback for unknown thread items', () => {

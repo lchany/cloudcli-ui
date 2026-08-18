@@ -116,16 +116,26 @@ export class CodexSubagentsService {
         });
       }
 
-      const messages = Array.isArray(thread.turns)
-        ? thread.turns.flatMap((turn: AnyRecord) => (
-            Array.isArray(turn.items)
-              ? turn.items.flatMap((item: AnyRecord) => this.itemNormalizer.normalize(item, threadId))
-              : []
-          ))
-        : [];
       const descendants = descendantThreads
         .filter((child) => child.parentThreadId === threadId)
         .map(toSummary);
+      const relationships = {
+        parentThreadId: typeof thread.parentThreadId === 'string'
+          ? thread.parentThreadId
+          : undefined,
+        directChildThreadIds: new Set(descendants.map((child) => child.threadId)),
+      };
+      const messages = Array.isArray(thread.turns)
+        ? thread.turns.flatMap((turn: AnyRecord) => (
+            Array.isArray(turn.items)
+              ? turn.items.flatMap((item: AnyRecord) => this.itemNormalizer.normalize(
+                  item,
+                  threadId,
+                  relationships,
+                ))
+              : []
+          ))
+        : [];
 
       return { ...toSummary(thread), messages, descendants };
     });

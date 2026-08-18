@@ -6,7 +6,7 @@ import { AppError } from '@/shared/utils.js';
 
 type RpcCall = { method: string; params: unknown };
 
-function createFixture(options: { failRead?: boolean } = {}) {
+function createFixture(options: { failRead?: boolean; threadItems?: Record<string, any>[] } = {}) {
   const calls: RpcCall[] = [];
   let stopCount = 0;
   const threads = [
@@ -47,6 +47,7 @@ function createFixture(options: { failRead?: boolean } = {}) {
               items: [
                 { type: 'userMessage', id: 'u1', content: [{ type: 'text', text: 'hello' }] },
                 { type: 'agentMessage', id: 'a1', text: 'world' },
+                ...(options.threadItems ?? []),
               ],
             }],
           },
@@ -127,6 +128,33 @@ test('verifies ancestry and returns normalized detail plus direct descendants', 
     'thread/read',
     'thread/list',
   ]);
+});
+
+test('filters parent-directed activity while preserving verified nested children', async () => {
+  const fixture = createFixture({
+    threadItems: [
+      {
+        type: 'subAgentActivity',
+        id: 'return-to-parent',
+        agentThreadId: 'native-parent',
+        agentPath: '/root',
+        kind: 'messageSent',
+      },
+      {
+        type: 'subAgentActivity',
+        id: 'nested-child',
+        agentThreadId: 'grandchild-1',
+        agentPath: '/root/reviewer',
+        kind: 'started',
+      },
+    ],
+  });
+
+  const detail = await fixture.service.getSubagent('app-parent', 'child-1');
+  const taskMessages = detail.messages.filter((message) => message.toolName === 'Task');
+
+  assert.equal(taskMessages.length, 1);
+  assert.equal(taskMessages[0]?.subagentThreadId, 'grandchild-1');
 });
 
 test('rejects unrelated child ids without reading their content', async () => {
