@@ -4,7 +4,10 @@ import { PassThrough } from 'node:stream';
 import test from 'node:test';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 
-import { CodexAppServerClient } from '@/modules/providers/list/codex/codex-app-server.provider.js';
+import {
+  CodexAppServerClient,
+  CodexAppServerError,
+} from '@/modules/providers/list/codex/codex-app-server.provider.js';
 
 function createFakeAppServer() {
   const stdout = new PassThrough();
@@ -22,6 +25,14 @@ function createFakeAppServer() {
         stdout.write(`${JSON.stringify({ id: request.id, result: { codexHome: '/tmp/codex' } })}\n`);
       } else if (request.method === 'thread/list') {
         stdout.write(`${JSON.stringify({ id: request.id, result: { data: [{ id: 'thread-1' }] } })}\n`);
+      } else if (request.method === 'thread/resume') {
+        stdout.write(`${JSON.stringify({
+          id: request.id,
+          error: {
+            code: -32000,
+            message: 'thread thread-1 already has an active writer',
+          },
+        })}\n`);
       }
     }
   });
@@ -65,4 +76,56 @@ test('initializes one native app-server and multiplexes thread notifications', a
   })}\n`);
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(received.length, 1);
+});
+
+test('classifies a native active-writer conflict without forking the thread', async () => {
+  const fake = createFakeAppServer();
+  const client = new CodexAppServerClient(
+    () => ({ command: '/usr/bin/codex', args: ['app-server', '--stdio'] }),
+    () => fake.child,
+  );
+
+  await assert.rejects(
+    client.request('thread/resume', { threadId: 'thread-1' }),
+    (error: unknown) => (
+      error instanceof CodexAppServerError
+      && error.code === 'CODEX_THREAD_BUSY'
+    ),
+  );
+  assert.deepEqual(fake.requests.map((request) => request.method), [
+    'initialize',
+    'initialized',
+    'thread/resume',
+  ]);
+});
+
+test('waits for process exit after escalating shutdown to SIGKILL', async () => {
+  const fake = createFakeAppServer();
+  const signals: NodeJS.Signals[] = [];
+  let exited = false;
+  Object.assign(fake.child, {
+    exitCode: null,
+    signalCode: null,
+    kill(signal: NodeJS.Signals) {
+      signals.push(signal);
+      if (signal === 'SIGKILL') {
+        setTimeout(() => {
+          exited = true;
+          fake.child.emit('exit', null, 'SIGKILL');
+        }, 5);
+      }
+      return true;
+    },
+  });
+  const client = new CodexAppServerClient(
+    () => ({ command: '/usr/bin/codex', args: ['app-server', '--stdio'] }),
+    () => fake.child,
+    5,
+  );
+
+  await client.request('thread/list', { limit: 1 });
+  await client.stop();
+
+  assert.equal(exited, true);
+  assert.deepEqual(signals, ['SIGTERM', 'SIGKILL']);
 });

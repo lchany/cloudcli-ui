@@ -1,4 +1,5 @@
 import {
+  CodexAppServerError,
   CodexAppServerClient,
   type CodexAppServerEventHandler,
 } from '@/modules/providers/list/codex/codex-app-server.provider.js';
@@ -63,6 +64,16 @@ const activeCodexSessions = new Map<string, ActiveCodexSession>();
 const pendingCodexApprovals = new Map<string, PendingCodexApproval>();
 const sendRunFailedNotification = notifyRunFailed as (input: AnyRecord) => unknown;
 const sendRunStoppedNotification = notifyRunStopped as (input: AnyRecord) => unknown;
+
+function describeCodexRunError(error: Error): { content: string; code?: string } {
+  if (error instanceof CodexAppServerError && error.code === 'CODEX_THREAD_BUSY') {
+    return {
+      code: error.code,
+      content: 'This Codex thread is currently open in the native Codex CLI. Exit that CLI session, then retry this message.',
+    };
+  }
+  return { content: error.message };
+}
 
 function mapPermissionMode(permissionMode: string): {
   sandbox: 'workspace-write' | 'danger-full-access';
@@ -198,6 +209,14 @@ export async function queryCodex(
   let terminalError: Error | null = null;
   let completionResolve: () => void = () => {};
   const completion = new Promise<void>((resolve) => { completionResolve = resolve; });
+  let releasePromise: Promise<void> | null = null;
+  const releaseWriter = (): Promise<void> => {
+    if (!releasePromise) {
+      unsubscribe();
+      releasePromise = appClient.stop();
+    }
+    return releasePromise;
+  };
 
   try {
     const threadParams = {
@@ -391,6 +410,7 @@ export async function queryCodex(
     await completion;
     const aborted = active.status === 'aborted';
     active.status = aborted ? 'aborted' : 'completed';
+    await releaseWriter();
     sendMessage(writer, createNormalizedMessage({
       kind: 'stream_end', provider: 'codex', sessionId: nativeThreadId,
     }));
@@ -420,14 +440,28 @@ export async function queryCodex(
       });
     }
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    console.error('[Codex] Native app-server error:', error);
+    const failedSession = activeCodexSessions.get(appSessionId || nativeThreadId || '');
+    if (failedSession?.status === 'running') {
+      failedSession.status = 'completed';
+    }
+    let runError = error instanceof Error ? error : new Error(String(error));
+    try {
+      await releaseWriter();
+    } catch (releaseError) {
+      const releaseMessage = releaseError instanceof Error ? releaseError.message : String(releaseError);
+      runError = new Error(`${runError.message}; failed to release Codex writer: ${releaseMessage}`);
+    }
+    console.error('[Codex] Native app-server error:', runError);
     const installed = await context.isProviderInstalled();
-    const content = installed
-      ? message
-      : 'Codex CLI is not configured. Please set up authentication first.';
+    const described = installed
+      ? describeCodexRunError(runError)
+      : { content: 'Codex CLI is not configured. Please set up authentication first.' };
     sendMessage(writer, createNormalizedMessage({
-      kind: 'error', provider: 'codex', sessionId: nativeThreadId || appSessionId, content,
+      kind: 'error',
+      provider: 'codex',
+      sessionId: nativeThreadId || appSessionId,
+      content: described.content,
+      code: described.code,
     }));
     sendMessage(writer, createCompleteMessage({
       provider: 'codex', sessionId: nativeThreadId || appSessionId, exitCode: 1,
@@ -437,12 +471,13 @@ export async function queryCodex(
       provider: 'codex',
       sessionId: appSessionId || nativeThreadId,
       sessionName: sessionSummary,
-      error,
+      error: runError,
     });
   } finally {
     clearPendingApprovalsForSession(appSessionId || nativeThreadId || '');
-    unsubscribe();
-    await appClient.stop();
+    await releaseWriter().catch((error) => {
+      console.error('[Codex] Failed to release native thread writer:', error);
+    });
   }
 }
 

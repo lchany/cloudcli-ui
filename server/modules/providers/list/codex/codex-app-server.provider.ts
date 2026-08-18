@@ -22,6 +22,23 @@ type PendingRequest = {
   reject(error: Error): void;
 };
 
+type CodexAppServerErrorCode = 'CODEX_THREAD_BUSY' | 'CODEX_APP_SERVER_RPC_ERROR';
+
+/**
+ * Machine-readable Codex app-server failure consumed by the Codex runtime.
+ * The runtime uses `CODEX_THREAD_BUSY` to preserve the native single-writer
+ * contract while presenting an actionable handoff message to CloudCLI users.
+ */
+export class CodexAppServerError extends Error {
+  constructor(
+    message: string,
+    readonly code: CodexAppServerErrorCode,
+  ) {
+    super(message);
+    this.name = 'CodexAppServerError';
+  }
+}
+
 export type CodexAppServerEventHandler = (event: RpcEnvelope) => void;
 
 type SpawnFactory = (
@@ -30,8 +47,9 @@ type SpawnFactory = (
 ) => ChildProcessWithoutNullStreams;
 
 /**
- * Owns the single native Codex app-server process shared by all Codex runs.
- * Consumers subscribe by native thread id so independent threads can run concurrently.
+ * Owns one short-lived native Codex app-server process for a CloudCLI turn.
+ * The Codex runtime stops it before completing the turn so the unmodified CLI
+ * can acquire the same native thread writer next.
  */
 export class CodexAppServerClient {
   private child: ChildProcessWithoutNullStreams | null = null;
@@ -46,6 +64,7 @@ export class CodexAppServerClient {
       stdio: ['pipe', 'pipe', 'pipe'],
       env: process.env,
     }),
+    private readonly stopGraceMs = 5000,
   ) {}
 
   async request<T = AnyRecord>(method: string, params?: unknown): Promise<T> {
@@ -92,19 +111,53 @@ export class CodexAppServerClient {
     if (!child) {
       return;
     }
-    await new Promise<void>((resolve) => {
-      const timeout = setTimeout(() => {
-        if (this.child === child) {
+    await new Promise<void>((resolve, reject) => {
+      let settled = false;
+      let forceKillTimer: NodeJS.Timeout | null = null;
+      let forceExitTimer: NodeJS.Timeout | null = null;
+
+      const cleanup = () => {
+        if (forceKillTimer) clearTimeout(forceKillTimer);
+        if (forceExitTimer) clearTimeout(forceExitTimer);
+        child.off('exit', onExit);
+      };
+      const finish = (error?: Error) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        if (error) reject(error);
+        else resolve();
+      };
+      const onExit = () => finish();
+      child.once('exit', onExit);
+
+      if (child.exitCode !== null && child.exitCode !== undefined) {
+        finish();
+        return;
+      }
+
+      try {
+        child.kill('SIGTERM');
+      } catch (error) {
+        finish(error instanceof Error ? error : new Error(String(error)));
+        return;
+      }
+      if (settled) return;
+
+      forceKillTimer = setTimeout(() => {
+        try {
           child.kill('SIGKILL');
+        } catch (error) {
+          finish(error instanceof Error ? error : new Error(String(error)));
+          return;
         }
-        resolve();
-      }, 5000);
-      timeout.unref?.();
-      child.once('exit', () => {
-        clearTimeout(timeout);
-        resolve();
-      });
-      child.kill('SIGTERM');
+        if (settled) return;
+        forceExitTimer = setTimeout(() => {
+          finish(new Error('Codex app-server did not exit after SIGKILL'));
+        }, this.stopGraceMs);
+        forceExitTimer.unref?.();
+      }, this.stopGraceMs);
+      forceKillTimer.unref?.();
     });
   }
 
@@ -188,7 +241,11 @@ export class CodexAppServerClient {
       }
       this.pendingRequests.delete(envelope.id);
       if (envelope.error) {
-        pending.reject(new Error(this.readRpcError(envelope.error)));
+        const message = this.readRpcError(envelope.error);
+        const code = /thread\s+\S+\s+already has an active writer/i.test(message)
+          ? 'CODEX_THREAD_BUSY'
+          : 'CODEX_APP_SERVER_RPC_ERROR';
+        pending.reject(new CodexAppServerError(message, code));
       } else {
         pending.resolve(envelope.result);
       }
