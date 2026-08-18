@@ -3,6 +3,7 @@ import {
   CodexAppServerClient,
   type CodexAppServerEventHandler,
 } from '@/modules/providers/list/codex/codex-app-server.provider.js';
+import { CodexThreadItemNormalizer } from '@/modules/providers/list/codex/codex-thread-items.provider.js';
 import {
   appendFilesInputTag,
   buildCodexInputItems,
@@ -86,27 +87,6 @@ function mapPermissionMode(permissionMode: string): {
     return { sandbox: 'workspace-write', approvalPolicy: 'never' };
   }
   return { sandbox: 'workspace-write', approvalPolicy: 'untrusted' };
-}
-
-function adaptCompletedItem(item: AnyRecord): AnyRecord | null {
-  switch (item.type) {
-    case 'agentMessage':
-      return { type: 'item', itemType: 'agent_message', uuid: item.id, message: { role: 'assistant', content: item.text } };
-    case 'reasoning':
-      return { type: 'item', itemType: 'reasoning', uuid: item.id, message: { role: 'assistant', content: [...(item.summary ?? []), ...(item.content ?? [])].join('\n') } };
-    case 'commandExecution':
-      return { type: 'item', itemType: 'command_execution', uuid: item.id, command: item.command, output: item.aggregatedOutput, exitCode: item.exitCode, status: item.status };
-    case 'fileChange':
-      return { type: 'item', itemType: 'file_change', uuid: item.id, changes: item.changes, status: item.status };
-    case 'mcpToolCall':
-      return { type: 'item', itemType: 'mcp_tool_call', uuid: item.id, server: item.server, tool: item.tool, arguments: item.arguments, result: item.result, error: item.error, status: item.status };
-    case 'webSearch':
-      return { type: 'item', itemType: 'web_search', uuid: item.id, query: item.query };
-    case 'plan':
-      return { type: 'item', itemType: 'todo_list', uuid: item.id, items: item.text };
-    default:
-      return item.type ? { type: 'item', itemType: item.type, uuid: item.id, item } : null;
-  }
 }
 
 function sendMessage(writer: ProviderRuntimeWriter, data: unknown): void {
@@ -205,6 +185,7 @@ export async function queryCodex(
 
   let nativeThreadId = providerSessionId;
   const appClient = new CodexAppServerClient();
+  const threadItemNormalizer = new CodexThreadItemNormalizer(context.normalizeMessage);
   let unsubscribe = () => {};
   let terminalError: Error | null = null;
   let completionResolve: () => void = () => {};
@@ -338,11 +319,8 @@ export async function queryCodex(
         if (item.type === 'agentMessage') {
           return;
         }
-        const adapted = adaptCompletedItem(item);
-        if (adapted) {
-          for (const message of context.normalizeMessage(adapted, nativeThreadId)) {
-            sendMessage(writer, message);
-          }
+        for (const message of threadItemNormalizer.normalize(item, nativeThreadId!)) {
+          sendMessage(writer, message);
         }
         return;
       }

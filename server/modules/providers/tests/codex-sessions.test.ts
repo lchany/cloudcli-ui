@@ -190,3 +190,55 @@ test('Codex history renders Promise.all shell wrappers as Bash activity', { conc
     await rm(tempRoot, { recursive: true, force: true });
   }
 });
+
+test('Codex history preserves the native child thread id on Task messages', { concurrency: false }, async () => {
+  const tempRoot = await mkdtemp(path.join(os.tmpdir(), 'codex-subagent-history-'));
+  const workspacePath = path.join(tempRoot, 'workspace');
+  await mkdir(workspacePath, { recursive: true });
+  const restoreHomeDir = patchHomeDir(tempRoot);
+
+  try {
+    const providerSessionId = 'codex-parent-history-1';
+    const transcriptPath = await writeCodexTranscript(tempRoot, providerSessionId, workspacePath);
+    await writeFile(transcriptPath, [
+      JSON.stringify({ type: 'session_meta', payload: { id: providerSessionId, cwd: workspacePath } }),
+      JSON.stringify({
+        type: 'response_item',
+        payload: {
+          type: 'function_call',
+          name: 'spawn_agent',
+          call_id: 'spawn-1',
+          arguments: JSON.stringify({ task_name: 'reviewer' }),
+        },
+      }),
+      JSON.stringify({
+        type: 'event_msg',
+        payload: {
+          type: 'sub_agent_activity',
+          kind: 'started',
+          event_id: 'spawn-1',
+          agent_path: 'reviewer',
+          agent_thread_id: 'codex-child-history-1',
+        },
+      }),
+    ].join('\n') + '\n', 'utf8');
+
+    await withIsolatedDatabase(async () => {
+      sessionsDb.createAppSession('app-parent-history-1', 'codex', workspacePath);
+      sessionsDb.assignProviderSessionId('app-parent-history-1', providerSessionId);
+      await new CodexSessionSynchronizer().synchronize();
+
+      const history = await new CodexSessionsProvider().fetchHistory('app-parent-history-1');
+      const task = history.messages.find(
+        (message) => message.kind === 'tool_use' && message.toolName === 'Task',
+      );
+
+      assert.equal(task?.subagentThreadId, 'codex-child-history-1');
+      assert.equal(task?.subagentParentThreadId, providerSessionId);
+      assert.equal(task?.subagentNickname, 'reviewer');
+    });
+  } finally {
+    restoreHomeDir();
+    await rm(tempRoot, { recursive: true, force: true });
+  }
+});
