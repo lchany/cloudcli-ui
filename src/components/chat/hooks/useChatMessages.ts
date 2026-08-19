@@ -88,6 +88,10 @@ export function normalizedToChatMessages(messages: NormalizedMessage[]): ChatMes
       isLocalCommand: msg.isLocalCommand,
       isLocalCommandStdout: msg.isLocalCommandStdout,
       isCompactSummary: msg.isCompactSummary,
+      subagentThreadId: msg.subagentThreadId,
+      subagentParentThreadId: msg.subagentParentThreadId,
+      subagentNickname: msg.subagentNickname,
+      subagentRole: msg.subagentRole,
     };
 
     switch (msg.kind) {

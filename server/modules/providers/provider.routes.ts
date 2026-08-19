@@ -2,6 +2,7 @@ import express, { type Request, type Response } from 'express';
 
 import { providerAuthService } from '@/modules/providers/services/provider-auth.service.js';
 import { providerCapabilitiesService } from '@/modules/providers/services/provider-capabilities.service.js';
+import { codexSubagentsService } from '@/modules/providers/services/codex-subagents.service.js';
 import { providerMcpService } from '@/modules/providers/services/mcp.service.js';
 import { providerModelsService } from '@/modules/providers/services/provider-models.service.js';
 import { providerTokenUsageService } from '@/modules/providers/services/provider-token-usage.service.js';
@@ -50,6 +51,31 @@ const parseSessionId = (value: unknown): string => {
   }
 
   return sessionId;
+};
+
+/** Provider route tests and Codex sub-agent handlers use this conservative native thread-id parser. */
+export const parseCodexThreadId = (value: unknown): string => {
+  const threadId = readPathParam(value, 'threadId').trim();
+  if (!SESSION_ID_PATTERN.test(threadId)) {
+    throw new AppError('Invalid Codex threadId.', {
+      code: 'INVALID_CODEX_THREAD_ID',
+      statusCode: 400,
+    });
+  }
+  return threadId;
+};
+
+/** Provider route tests and the child-input handler use this bounded content parser. */
+export const parseCodexSubagentInput = (value: unknown): string => {
+  const body = value && typeof value === 'object' ? value as Record<string, unknown> : {};
+  const content = typeof body.content === 'string' ? body.content.trim() : '';
+  if (content.length === 0 || content.length > 20_000) {
+    throw new AppError('content must contain between 1 and 20,000 characters.', {
+      code: 'INVALID_CODEX_SUBAGENT_INPUT',
+      statusCode: 400,
+    });
+  }
+  return content;
 };
 
 const readOptionalQueryString = (value: unknown): string | undefined => {
@@ -536,6 +562,37 @@ router.get(
     res.json(createApiSuccessResponse(
       providerCapabilitiesService.getProviderCapabilities(provider),
     ));
+  }),
+);
+
+// ----------------- Codex sub-agent routes -----------------
+router.get(
+  '/codex/sessions/:sessionId/subagents',
+  asyncHandler(async (req: Request, res: Response) => {
+    const sessionId = parseSessionId(req.params.sessionId);
+    const result = await codexSubagentsService.listSubagents(sessionId);
+    res.json(createApiSuccessResponse(result));
+  }),
+);
+
+router.get(
+  '/codex/sessions/:sessionId/subagents/:threadId',
+  asyncHandler(async (req: Request, res: Response) => {
+    const sessionId = parseSessionId(req.params.sessionId);
+    const threadId = parseCodexThreadId(req.params.threadId);
+    const result = await codexSubagentsService.getSubagent(sessionId, threadId);
+    res.json(createApiSuccessResponse(result));
+  }),
+);
+
+router.post(
+  '/codex/sessions/:sessionId/subagents/:threadId/input',
+  asyncHandler(async (req: Request, res: Response) => {
+    const sessionId = parseSessionId(req.params.sessionId);
+    const threadId = parseCodexThreadId(req.params.threadId);
+    const content = parseCodexSubagentInput(req.body);
+    const result = await codexSubagentsService.sendInput(sessionId, threadId, content);
+    res.json(createApiSuccessResponse(result));
   }),
 );
 

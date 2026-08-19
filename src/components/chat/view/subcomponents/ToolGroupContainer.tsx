@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { ChevronRight } from 'lucide-react';
 
-import type { ChatMessage, ClaudePermissionSuggestion, PermissionGrantResult, Provider } from '../../types/types';
+import type { ChatMessage, ClaudePermissionSuggestion, PermissionGrantResult, Provider, SubagentOpenHandler } from '../../types/types';
 import type { Project } from '../../../../types/app';
 import type { ToolGroupItem } from '../../utils/toolGrouping';
 import { getToolConfig } from '../../tools';
@@ -26,6 +26,7 @@ interface ToolGroupContainerProps {
   showThinking?: boolean;
   selectedProject?: Project | null;
   provider: Provider | string;
+  onOpenSubagent?: SubagentOpenHandler;
 }
 
 function parseToolInput(toolInput: unknown): unknown {
@@ -69,6 +70,7 @@ export default function ToolGroupContainer({
   showThinking,
   selectedProject,
   provider,
+  onOpenSubagent,
 }: ToolGroupContainerProps) {
   const [isExpanded, setIsExpanded] = useState(false);
   const config = getToolConfig(group.toolName).input;
@@ -135,6 +137,7 @@ export default function ToolGroupContainer({
               showThinking={showThinking}
               selectedProject={selectedProject}
               provider={provider}
+              onOpenSubagent={onOpenSubagent}
             />
           ))}
         </div>

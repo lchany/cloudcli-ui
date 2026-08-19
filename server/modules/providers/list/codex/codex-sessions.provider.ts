@@ -197,6 +197,7 @@ type CodexSubagentRecord = {
   toolCallId: string;
   message: AnyRecord;
   agentPath?: string;
+  agentThreadId?: string;
   isComplete: boolean;
 };
 
@@ -237,7 +238,9 @@ async function getCodexSessionMessages(
   offset = 0,
 ): Promise<CodexHistoryResult> {
   try {
-    const sessionFilePath = sessionsDb.getSessionById(sessionId)?.jsonl_path;
+    const sessionRecord = sessionsDb.getSessionById(sessionId);
+    const sessionFilePath = sessionRecord?.jsonl_path;
+    const nativeParentThreadId = sessionRecord?.provider_session_id || sessionId;
 
     if (!sessionFilePath) {
       console.warn(`Codex session file not found for session ${sessionId}`);
@@ -285,10 +288,19 @@ async function getCodexSessionMessages(
         ) {
           const eventId = readNonEmptyString(entry.payload.event_id);
           const agentPath = readNonEmptyString(entry.payload.agent_path);
+          const agentThreadId = readNonEmptyString(entry.payload.agent_thread_id);
           const subagent = eventId ? subagentsByCallId.get(eventId) : undefined;
-          if (subagent && agentPath) {
-            subagent.agentPath = agentPath;
-            subagentsByPath.set(agentPath, subagent);
+          if (subagent) {
+            if (agentPath) {
+              subagent.agentPath = agentPath;
+              subagent.message.subagentNickname = agentPath;
+              subagentsByPath.set(agentPath, subagent);
+            }
+            if (agentThreadId) {
+              subagent.agentThreadId = agentThreadId;
+              subagent.message.subagentThreadId = agentThreadId;
+              subagent.message.subagentParentThreadId = nativeParentThreadId;
+            }
           }
         }
 
@@ -707,6 +719,10 @@ export class CodexSessionsProvider implements IProviderSessions {
         toolName: raw.toolName || 'Unknown',
         toolInput: raw.toolInput,
         toolId: raw.toolCallId || baseId,
+        subagentThreadId: raw.subagentThreadId,
+        subagentParentThreadId: raw.subagentParentThreadId,
+        subagentNickname: raw.subagentNickname,
+        subagentRole: raw.subagentRole,
       })];
     }
 
@@ -735,7 +751,12 @@ export class CodexSessionsProvider implements IProviderSessions {
       return [];
     }
 
-    if (raw.message?.role) {
+    if (
+      raw.message?.role
+      || raw.type === 'thinking'
+      || raw.type === 'tool_use'
+      || raw.type === 'tool_result'
+    ) {
       return this.normalizeHistoryEntry(raw, sessionId);
     }
 

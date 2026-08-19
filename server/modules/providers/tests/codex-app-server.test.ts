@@ -8,6 +8,7 @@ import {
   CodexAppServerClient,
   CodexAppServerError,
 } from '@/modules/providers/list/codex/codex-app-server.provider.js';
+import { normalizeCodexAgentMessageStreamEvent } from '@/modules/providers/list/codex/codex-runtime.provider.js';
 
 function createFakeAppServer() {
   const stdout = new PassThrough();
@@ -128,4 +129,54 @@ test('waits for process exit after escalating shutdown to SIGKILL', async () => 
 
   assert.equal(exited, true);
   assert.deepEqual(signals, ['SIGTERM', 'SIGKILL']);
+});
+
+test('preserves boundaries between consecutive Codex agent-message items', () => {
+  const events = [
+    normalizeCodexAgentMessageStreamEvent('item/agentMessage/delta', {
+      itemId: 'message-1',
+      delta: 'opening',
+    }, 'thread-1'),
+    normalizeCodexAgentMessageStreamEvent('item/completed', {
+      item: { id: 'message-1', type: 'agentMessage', text: 'opening' },
+    }, 'thread-1'),
+    normalizeCodexAgentMessageStreamEvent('item/agentMessage/delta', {
+      itemId: 'message-2',
+      delta: 'progress',
+    }, 'thread-1'),
+    normalizeCodexAgentMessageStreamEvent('item/completed', {
+      item: { id: 'message-2', type: 'agentMessage', text: 'progress' },
+    }, 'thread-1'),
+    normalizeCodexAgentMessageStreamEvent('item/agentMessage/delta', {
+      itemId: 'message-3',
+      delta: 'answer',
+    }, 'thread-1'),
+    normalizeCodexAgentMessageStreamEvent('item/completed', {
+      item: { id: 'message-3', type: 'agentMessage', text: 'answer' },
+    }, 'thread-1'),
+  ];
+
+  assert.deepEqual(events.map((event) => event?.kind), [
+    'stream_delta',
+    'stream_end',
+    'stream_delta',
+    'stream_end',
+    'stream_delta',
+    'stream_end',
+  ]);
+  assert.deepEqual(events.map((event) => event?.streamItemId), [
+    'message-1',
+    'message-1',
+    'message-2',
+    'message-2',
+    'message-3',
+    'message-3',
+  ]);
+  assert.equal(events[1]?.content, undefined);
+  assert.equal(events[3]?.content, undefined);
+  assert.equal(events[5]?.content, undefined);
+});
+
+test('ignores an app-server notification without a method', () => {
+  assert.equal(normalizeCodexAgentMessageStreamEvent(undefined, {}, 'thread-1'), null);
 });

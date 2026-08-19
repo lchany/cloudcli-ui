@@ -224,6 +224,11 @@ export type NormalizedMessage = {
    * the live events they missed across websocket reconnects.
    */
   seq?: number;
+  /**
+   * Provider-native id for one streamed assistant-message item. Unlike the
+   * envelope `id`, this field is absent on turn-level fallback boundaries.
+   */
+  streamItemId?: string;
   role?: 'user' | 'assistant';
   content?: string;
   /**
@@ -265,10 +270,64 @@ export type NormalizedMessage = {
   summary?: string;
   tokenBudget?: unknown;
   subagentTools?: unknown;
+  /** Native Codex child-thread id used by the chat module to open the sub-agent drawer. */
+  subagentThreadId?: string;
+  /** Native Codex parent-thread id used to retain and verify the drawer hierarchy. */
+  subagentParentThreadId?: string;
+  /** Optional Codex-assigned display name for a child agent. */
+  subagentNickname?: string;
+  /** Optional Codex-assigned role label for a child agent. */
+  subagentRole?: string;
   toolUseResult?: unknown;
   sequence?: number;
   rowid?: number;
   [key: string]: unknown;
+};
+
+// ---------------------------
+//----------------- CODEX SUB-AGENT API TYPES ------------
+/**
+ * Stable status shape returned by the parent-scoped Codex sub-agent API.
+ *
+ * The providers service and chat drawer use this reduced union instead of
+ * exposing app-server protocol objects. `active` is the only state that may be
+ * polled, while direct input is controlled independently by
+ * `canAcceptDirectInput` on the thread DTO.
+ */
+export type CodexSubagentTurnStatus =
+  | { type: 'notLoaded' }
+  | { type: 'idle' }
+  | { type: 'systemError'; message?: string }
+  | { type: 'active'; activeFlags?: string[] };
+
+/**
+ * Lightweight child-thread row returned by the Codex sub-agent list endpoint.
+ *
+ * Provider routes and the chat drawer use this for navigation only. It never
+ * contains transcript content and the `threadId` must already have been
+ * verified as a descendant of the requested parent session.
+ */
+export type CodexSubagentSummary = {
+  threadId: string;
+  parentThreadId: string;
+  nickname?: string;
+  role?: string;
+  status: CodexSubagentTurnStatus;
+  canAcceptDirectInput: boolean | null;
+  updatedAt?: string;
+};
+
+/**
+ * Full, normalized child-thread snapshot returned by the Codex sub-agent
+ * detail endpoint.
+ *
+ * The providers service strips raw RPC fields and normalizes every turn item
+ * before returning this shape. Descendants are lightweight verified summaries
+ * so the frontend can navigate recursively without adding database sessions.
+ */
+export type CodexSubagentThreadDetail = CodexSubagentSummary & {
+  messages: NormalizedMessage[];
+  descendants: CodexSubagentSummary[];
 };
 
 /**

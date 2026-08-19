@@ -215,5 +215,20 @@
   },
   "tasks": {
     "nextTaskPrompt": "开始下一个任务"
+  },
+  "subagents": {
+    "title": "Codex 子 Agent",
+    "viewDetails": "查看子 Agent 详情",
+    "nested": "下级子 Agent",
+    "noMessages": "该子 Agent 暂无可显示的消息。",
+    "readOnly": "当前 Codex 版本暂不支持直接输入，此线程为只读。",
+    "inputUnavailable": "暂时无法直接向子 Agent 输入。",
+    "loading": "正在加载子 Agent…",
+    "waiting": "正在等待线程数据…",
+    "retry": "重试",
+    "resize": "调整子 Agent 抽屉宽度",
+    "back": "返回上级子 Agent",
+    "refresh": "刷新子 Agent",
+    "close": "关闭子 Agent"
   }
 }

@@ -68,3 +68,11 @@ test('keeps the existing optimistic text reconciliation behavior', () => {
 
   assert.deepEqual(removeOptimisticUserEchoes([persisted], [local]), []);
 });
+
+test('keeps one persisted user turn for the reproduced OMO query', () => {
+  const content = '调用子agent帮我查询下omo插件当前版本 ，以及本地正在使用的插件版本';
+  const local = createUserMessage('local_omo', '2026-08-19T01:28:17.100Z', { content });
+  const persisted = createUserMessage('codex_omo', '2026-08-19T01:28:17.000Z', { content });
+
+  assert.deepEqual(removeOptimisticUserEchoes([persisted], [local]), []);
+});

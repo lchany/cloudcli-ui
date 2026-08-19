@@ -44,6 +44,8 @@ export interface NormalizedMessage {
    * REST history messages do not carry it.
    */
   seq?: number;
+  /** Provider-native id used to keep consecutive streamed messages separate. */
+  streamItemId?: string;
 
   // kind-specific fields (flat for simplicity)
   role?: 'user' | 'assistant';
@@ -83,6 +85,10 @@ export interface NormalizedMessage {
   actualSessionId?: string;
   parentToolUseId?: string;
   subagentTools?: unknown[];
+  subagentThreadId?: string;
+  subagentParentThreadId?: string;
+  subagentNickname?: string;
+  subagentRole?: string;
   isFinal?: boolean;
   // Cursor-specific ordering
   sequence?: number;

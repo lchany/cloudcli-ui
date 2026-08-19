@@ -8,6 +8,12 @@ import type {
 
 export type Provider = LLMProvider;
 
+export type SubagentOpenHandler = (
+  threadId: string,
+  label?: string,
+  nested?: boolean,
+) => void;
+
 export type PermissionMode = 'default' | 'acceptEdits' | 'auto' | 'bypassPermissions' | 'plan';
 
 export interface ChatAttachment {
@@ -63,6 +69,10 @@ export interface ChatMessage {
   isLocalCommandStdout?: boolean;
   isCompactSummary?: boolean;
   isSubagentContainer?: boolean;
+  subagentThreadId?: string;
+  subagentParentThreadId?: string;
+  subagentNickname?: string;
+  subagentRole?: string;
   subagentState?: {
     childTools: SubagentChildTool[];
     currentToolIndex: number;

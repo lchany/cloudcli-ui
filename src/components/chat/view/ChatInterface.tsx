@@ -11,6 +11,7 @@ import { useChatSessionState } from '../hooks/useChatSessionState';
 import { useChatRealtimeHandlers } from '../hooks/useChatRealtimeHandlers';
 import { useChatComposerState } from '../hooks/useChatComposerState';
 import { useSessionStore } from '../../../stores/useSessionStore';
+import { SubagentDrawer, useSubagentDrawer } from '../subagents';
 
 import ChatMessagesPane from './subcomponents/ChatMessagesPane';
 import ChatComposer from './subcomponents/ChatComposer';
@@ -43,6 +44,7 @@ function ChatInterface({
   const sessionStore = useSessionStore();
   const streamTimerRef = useRef<number | null>(null);
   const accumulatedStreamRef = useRef('');
+  const streamItemIdRef = useRef<string | null>(null);
   // When each session's `chat.subscribe` was last sent; idle acks older than
   // a later local request are discarded as stale.
   const statusCheckSentAtRef = useRef(new Map<string, number>());
@@ -57,6 +59,7 @@ function ChatInterface({
       streamTimerRef.current = null;
     }
     accumulatedStreamRef.current = '';
+    streamItemIdRef.current = null;
   }, []);
 
   const {
@@ -92,6 +95,9 @@ function ChatInterface({
     selectedSession,
     selectedProject,
   });
+  const subagentDrawer = useSubagentDrawer(
+    provider === 'codex' ? selectedSession?.id || null : null,
+  );
 
   const {
     chatMessages,
@@ -248,6 +254,7 @@ function ChatInterface({
     setPendingPermissionRequests,
     streamTimerRef,
     accumulatedStreamRef,
+    streamItemIdRef,
     lastSeqRef,
     statusCheckSentAtRef,
     onSessionProcessing,
@@ -375,6 +382,7 @@ function ChatInterface({
           showRawParameters={showRawParameters}
           showThinking={showThinking}
           selectedProject={selectedProject}
+          onOpenSubagent={subagentDrawer.open}
         />
 
         <div className="relative flex-shrink-0">
@@ -461,6 +469,8 @@ function ChatInterface({
         />
         </div>
       </div>
+
+      <SubagentDrawer controller={subagentDrawer} />
 
       <CommandResultModal
         payload={commandModalPayload}

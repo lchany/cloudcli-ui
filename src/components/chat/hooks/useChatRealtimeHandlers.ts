@@ -9,6 +9,11 @@ import type { PendingPermissionRequest } from '../types/types';
 import type { ProjectSession, LLMProvider } from '../../../types/app';
 import type { SessionStore, NormalizedMessage } from '../../../stores/useSessionStore';
 
+import {
+  appendStreamingDelta,
+  completeStreamingItem,
+} from './realtimeStreamState';
+
 const isActionablePermissionRequest = (request: { toolName?: unknown } | null | undefined): boolean => {
   return request?.toolName !== 'ExitPlanMode' && request?.toolName !== 'exit_plan_mode';
 };
@@ -27,6 +32,7 @@ interface UseChatRealtimeHandlersArgs {
   setPendingPermissionRequests: Dispatch<SetStateAction<PendingPermissionRequest[]>>;
   streamTimerRef: MutableRefObject<number | null>;
   accumulatedStreamRef: MutableRefObject<string>;
+  streamItemIdRef: MutableRefObject<string | null>;
   /**
    * Highest live `seq` observed per session. Essential for reconnect catch-up:
    * `chat.subscribe` sends this value as `lastSeq` so the server replays only
@@ -65,6 +71,7 @@ export function useChatRealtimeHandlers({
   setPendingPermissionRequests,
   streamTimerRef,
   accumulatedStreamRef,
+  streamItemIdRef,
   lastSeqRef,
   statusCheckSentAtRef,
   onSessionProcessing,
@@ -176,7 +183,25 @@ export function useChatRealtimeHandlers({
       if (msg.kind === 'stream_delta') {
         const text = (msg.content as string) || '';
         if (!text) return;
-        accumulatedStreamRef.current += text;
+
+        const transition = appendStreamingDelta({
+          itemId: streamItemIdRef.current,
+          text: accumulatedStreamRef.current,
+        }, msg.streamItemId, text);
+
+        if (transition.completedText !== null) {
+          if (streamTimerRef.current) {
+            clearTimeout(streamTimerRef.current);
+            streamTimerRef.current = null;
+          }
+          if (sid) {
+            sessionStore.updateStreaming(sid, transition.completedText, provider);
+            sessionStore.finalizeStreaming(sid);
+          }
+        }
+
+        streamItemIdRef.current = transition.state.itemId;
+        accumulatedStreamRef.current = transition.state.text;
         if (!streamTimerRef.current) {
           streamTimerRef.current = window.setTimeout(() => {
             streamTimerRef.current = null;
@@ -193,17 +218,25 @@ export function useChatRealtimeHandlers({
       }
 
       if (msg.kind === 'stream_end') {
+        const transition = completeStreamingItem({
+          itemId: streamItemIdRef.current,
+          text: accumulatedStreamRef.current,
+        }, msg.streamItemId);
+        if (!transition.handled) {
+          return;
+        }
         if (streamTimerRef.current) {
           clearTimeout(streamTimerRef.current);
           streamTimerRef.current = null;
         }
         if (sid) {
-          if (accumulatedStreamRef.current) {
-            sessionStore.updateStreaming(sid, accumulatedStreamRef.current, provider);
+          if (transition.completedText !== null) {
+            sessionStore.updateStreaming(sid, transition.completedText, provider);
           }
           sessionStore.finalizeStreaming(sid);
         }
-        accumulatedStreamRef.current = '';
+        streamItemIdRef.current = transition.state.itemId;
+        accumulatedStreamRef.current = transition.state.text;
         return;
       }
 
@@ -231,6 +264,7 @@ export function useChatRealtimeHandlers({
             sessionStore.finalizeStreaming(sid);
           }
           accumulatedStreamRef.current = '';
+          streamItemIdRef.current = null;
 
           // `complete` is the unified terminal event — every provider run ends
           // with exactly one, regardless of success, failure, or abort. The
@@ -338,6 +372,7 @@ export function useChatRealtimeHandlers({
     setPendingPermissionRequests,
     streamTimerRef,
     accumulatedStreamRef,
+    streamItemIdRef,
     lastSeqRef,
     statusCheckSentAtRef,
     onSessionProcessing,

@@ -3,6 +3,7 @@ import {
   CodexAppServerClient,
   type CodexAppServerEventHandler,
 } from '@/modules/providers/list/codex/codex-app-server.provider.js';
+import { CodexThreadItemNormalizer } from '@/modules/providers/list/codex/codex-thread-items.provider.js';
 import {
   appendFilesInputTag,
   buildCodexInputItems,
@@ -12,6 +13,7 @@ import { notifyRunFailed, notifyRunStopped } from '@/modules/notifications/index
 import { createCompleteMessage, createNormalizedMessage } from '@/shared/utils.js';
 import type {
   AnyRecord,
+  NormalizedMessage,
   ProviderPermissionDecision,
   ProviderRuntimeContext,
   ProviderRuntimeWriter,
@@ -65,6 +67,46 @@ const pendingCodexApprovals = new Map<string, PendingCodexApproval>();
 const sendRunFailedNotification = notifyRunFailed as (input: AnyRecord) => unknown;
 const sendRunStoppedNotification = notifyRunStopped as (input: AnyRecord) => unknown;
 
+/**
+ * Converts Codex agent-message events into explicit stream frames. The Codex
+ * runtime consumes this adapter, while its focused provider test verifies that
+ * consecutive app-server items retain independent boundaries.
+ */
+export function normalizeCodexAgentMessageStreamEvent(
+  method: string | undefined,
+  params: AnyRecord,
+  sessionId: string,
+): NormalizedMessage | null {
+  if (method === 'item/agentMessage/delta' && typeof params.delta === 'string') {
+    const streamItemId = typeof params.itemId === 'string' ? params.itemId : undefined;
+    return createNormalizedMessage({
+      kind: 'stream_delta',
+      provider: 'codex',
+      sessionId,
+      id: streamItemId,
+      streamItemId,
+      role: 'assistant',
+      content: params.delta,
+    });
+  }
+
+  if (method === 'item/completed' && params.item && typeof params.item === 'object') {
+    const item = params.item as AnyRecord;
+    if (item.type === 'agentMessage') {
+      const streamItemId = typeof item.id === 'string' ? item.id : undefined;
+      return createNormalizedMessage({
+        kind: 'stream_end',
+        provider: 'codex',
+        sessionId,
+        id: streamItemId,
+        streamItemId,
+      });
+    }
+  }
+
+  return null;
+}
+
 function describeCodexRunError(error: Error): { content: string; code?: string } {
   if (error instanceof CodexAppServerError && error.code === 'CODEX_THREAD_BUSY') {
     return {
@@ -86,27 +128,6 @@ function mapPermissionMode(permissionMode: string): {
     return { sandbox: 'workspace-write', approvalPolicy: 'never' };
   }
   return { sandbox: 'workspace-write', approvalPolicy: 'untrusted' };
-}
-
-function adaptCompletedItem(item: AnyRecord): AnyRecord | null {
-  switch (item.type) {
-    case 'agentMessage':
-      return { type: 'item', itemType: 'agent_message', uuid: item.id, message: { role: 'assistant', content: item.text } };
-    case 'reasoning':
-      return { type: 'item', itemType: 'reasoning', uuid: item.id, message: { role: 'assistant', content: [...(item.summary ?? []), ...(item.content ?? [])].join('\n') } };
-    case 'commandExecution':
-      return { type: 'item', itemType: 'command_execution', uuid: item.id, command: item.command, output: item.aggregatedOutput, exitCode: item.exitCode, status: item.status };
-    case 'fileChange':
-      return { type: 'item', itemType: 'file_change', uuid: item.id, changes: item.changes, status: item.status };
-    case 'mcpToolCall':
-      return { type: 'item', itemType: 'mcp_tool_call', uuid: item.id, server: item.server, tool: item.tool, arguments: item.arguments, result: item.result, error: item.error, status: item.status };
-    case 'webSearch':
-      return { type: 'item', itemType: 'web_search', uuid: item.id, query: item.query };
-    case 'plan':
-      return { type: 'item', itemType: 'todo_list', uuid: item.id, items: item.text };
-    default:
-      return item.type ? { type: 'item', itemType: item.type, uuid: item.id, item } : null;
-  }
 }
 
 function sendMessage(writer: ProviderRuntimeWriter, data: unknown): void {
@@ -205,6 +226,7 @@ export async function queryCodex(
 
   let nativeThreadId = providerSessionId;
   const appClient = new CodexAppServerClient();
+  const threadItemNormalizer = new CodexThreadItemNormalizer(context.normalizeMessage);
   let unsubscribe = () => {};
   let terminalError: Error | null = null;
   let completionResolve: () => void = () => {};
@@ -322,27 +344,19 @@ export async function queryCodex(
         active.turnId = eventTurnId;
         return;
       }
-      if (method === 'item/agentMessage/delta' && typeof params.delta === 'string') {
-        sendMessage(writer, createNormalizedMessage({
-          kind: 'stream_delta',
-          provider: 'codex',
-          sessionId: nativeThreadId,
-          id: typeof params.itemId === 'string' ? params.itemId : undefined,
-          role: 'assistant',
-          content: params.delta,
-        }));
+      const agentMessageStreamEvent = normalizeCodexAgentMessageStreamEvent(
+        method,
+        params,
+        active.threadId,
+      );
+      if (agentMessageStreamEvent) {
+        sendMessage(writer, agentMessageStreamEvent);
         return;
       }
       if (method === 'item/completed' && params.item && typeof params.item === 'object') {
         const item = params.item as AnyRecord;
-        if (item.type === 'agentMessage') {
-          return;
-        }
-        const adapted = adaptCompletedItem(item);
-        if (adapted) {
-          for (const message of context.normalizeMessage(adapted, nativeThreadId)) {
-            sendMessage(writer, message);
-          }
+        for (const message of threadItemNormalizer.normalize(item, nativeThreadId!)) {
+          sendMessage(writer, message);
         }
         return;
       }

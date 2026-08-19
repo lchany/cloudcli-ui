@@ -1,7 +1,11 @@
 import React from 'react';
-import type { SubagentChildTool } from '../../types/types';
-import { CollapsibleSection } from './CollapsibleSection';
+import { useTranslation } from 'react-i18next';
+
+import type { SubagentChildTool, SubagentOpenHandler } from '../../types/types';
+import { shouldRenderSubagentInlineResult } from '../../subagents/subagentPresentation';
 import { Collapsible, CollapsibleTrigger, CollapsibleContent } from '../../../../shared/view/ui';
+
+import { CollapsibleSection } from './CollapsibleSection';
 
 interface SubagentContainerProps {
   toolInput: unknown;
@@ -11,6 +15,9 @@ interface SubagentContainerProps {
     currentToolIndex: number;
     isComplete: boolean;
   };
+  subagentThreadId?: string;
+  subagentNickname?: string;
+  onOpenSubagent?: SubagentOpenHandler;
 }
 
 const getCompactToolDisplay = (toolName: string, toolInput: unknown): string => {
@@ -44,7 +51,11 @@ export const SubagentContainer: React.FC<SubagentContainerProps> = ({
   toolInput,
   toolResult,
   subagentState,
+  subagentThreadId,
+  subagentNickname,
+  onOpenSubagent,
 }) => {
+  const { t } = useTranslation('chat');
   const parsedInput = typeof toolInput === 'string' ? (() => {
     try { return JSON.parse(toolInput); } catch { return {}; }
   })() : (toolInput || {});
@@ -134,7 +145,11 @@ export const SubagentContainer: React.FC<SubagentContainerProps> = ({
         )}
 
         {/* Final result */}
-        {isComplete && toolResult && (
+        {shouldRenderSubagentInlineResult(
+          isComplete,
+          Boolean(toolResult),
+          subagentThreadId,
+        ) && toolResult && (
           <div className="mt-2 text-xs text-muted-foreground">
             {(() => {
               let content = toolResult.content;
@@ -177,7 +192,17 @@ export const SubagentContainer: React.FC<SubagentContainerProps> = ({
             })()}
           </div>
         )}
+
       </CollapsibleSection>
+      {subagentThreadId && onOpenSubagent && (
+        <button
+          type="button"
+          className="mt-1.5 rounded-md border border-purple-400/50 px-2.5 py-1 text-xs font-medium text-purple-700 hover:bg-purple-500/10 dark:text-purple-300"
+          onClick={() => onOpenSubagent(subagentThreadId, subagentNickname || description)}
+        >
+          {t('subagents.viewDetails', { defaultValue: 'View sub-agent details' })}
+        </button>
+      )}
     </div>
   );
 };

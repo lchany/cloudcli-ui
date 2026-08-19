@@ -2,7 +2,7 @@ import { useTranslation } from 'react-i18next';
 import { memo, useCallback, useMemo } from 'react';
 import type { Dispatch, RefObject, SetStateAction } from 'react';
 
-import type { ChatMessage } from '../../types/types';
+import type { ChatMessage, SubagentOpenHandler } from '../../types/types';
 import type {
   Project,
   ProjectSession,
@@ -66,6 +66,7 @@ interface ChatMessagesPaneProps {
   showRawParameters?: boolean;
   showThinking?: boolean;
   selectedProject: Project;
+  onOpenSubagent?: SubagentOpenHandler;
 }
 
 function ChatMessagesPane({
@@ -114,6 +115,7 @@ function ChatMessagesPane({
   showRawParameters,
   showThinking,
   selectedProject,
+  onOpenSubagent,
 }: ChatMessagesPaneProps) {
   const { t } = useTranslation('chat');
   const groupedVisibleMessages = useMemo(
@@ -273,6 +275,7 @@ function ChatMessagesPane({
                     showThinking={showThinking}
                     selectedProject={selectedProject}
                     provider={provider}
+                    onOpenSubagent={onOpenSubagent}
                   />
                 );
               }
@@ -293,6 +296,7 @@ function ChatMessagesPane({
                   showThinking={showThinking}
                   selectedProject={selectedProject}
                   provider={provider}
+                  onOpenSubagent={onOpenSubagent}
                 />
               );
             });
