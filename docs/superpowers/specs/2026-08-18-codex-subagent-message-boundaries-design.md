@@ -1,7 +1,7 @@
 # Codex 子 Agent 消息边界修复设计
 
-- 状态：已确认
-- 日期：2026-08-18
+- 状态：补充设计已确认
+- 日期：2026-08-19
 - 范围：CloudCLI UI 的 Codex 子 Agent 主消息卡片与详情抽屉
 
 ## 问题
@@ -93,3 +93,49 @@
 - 不重构普通工具卡片。
 - 不改变 Claude、Cursor 等其他 provider 的子 Agent 行为。
 - 不在本修复中增加子 Agent 直接输入能力。
+
+## 2026-08-19 补充：实时 Agent 消息边界
+
+### 已确认问题
+
+前述卡片边界修复不能解决同一 Codex turn 内多条 `agentMessage` 的实时展示。运行时目前把每个 `item/agentMessage/delta` 都发送给前端，但在对应 `item/completed` 到达时直接忽略，只在整个 turn 结束后发送一次 `stream_end`。前端则用一个 session 级字符串累加所有 delta。
+
+因此，同一 turn 内的开场说明、子 Agent 进度说明和父 Agent 最终回答会先被拼成一条合成消息。历史刷新随后返回三条独立持久消息；现有精确文本去重无法用其中任何一条匹配合成消息，于是用户看到半截拼接结果和完整结果重复出现。
+
+09:28 的 OMO 查询已验证这一点：父会话持久历史只有一条用户消息、三条独立 assistant 消息和一个关联 Task，没有 UI 中出现的拼接消息。该拼接消息只存在于实时层。
+
+### 方案比较与选择
+
+1. **后端按 item 结束，前端按 item 防御（采用）**：`agentMessage` 完成时发送带 item ID 的 `stream_end`；前端跟踪当前 item ID，在 ID 变化而旧 item 未结束时先完成旧消息。协议含义明确，同时能容忍丢失或乱序的结束通知。
+2. **只修改前端**：根据 delta 的 item ID 切分消息。能缓解当前问题，但其他实时消费者仍收不到真实消息边界，协议继续表达不完整。
+3. **历史刷新时做模糊文本拆分或去重**：无需协议修改，但容易误删父 Agent 正常复述，也无法可靠恢复三条消息的原始边界，因此不采用。
+
+### 数据流
+
+1. 后端收到 `item/agentMessage/delta(itemId, delta)`，继续发送带相同 `id` 的 `stream_delta`。
+2. 后端收到 `item/completed` 且类型为 `agentMessage`，发送带相同 `id` 的 `stream_end`，不重复发送完整正文。
+3. 前端收到 `stream_delta`：
+   - 没有活动 item 时，以该 ID 开始累加；
+   - ID 与活动 item 相同，继续累加；
+   - ID 改变时，先刷新并完成旧消息，再开始新 item。
+4. 前端收到 item 级 `stream_end`，只完成匹配的活动 item，并清空累加状态。
+5. turn 级既有 `stream_end` 保留为兜底；当没有活动内容时必须幂等，不创建空消息。
+6. 历史刷新使用现有精确匹配清理每条合成实时消息，不再面对跨 item 拼接文本。
+
+### 用户消息重复的处理边界
+
+原始父会话仅有一次用户输入，因此不能把该现象归因为重复调用 Codex。现有 optimistic-user 对账逻辑继续保留。本次增加覆盖“本地 optimistic 用户消息 + 同一条持久用户消息”的集成回归，验证最终只显示一条；只有测试能复现现有对账缺陷时才修改对应逻辑，不增加提交节流或文本模糊去重等未经证实的补丁。
+
+### 测试补充
+
+- 后端：一个 turn 连续完成三条 `agentMessage` 时，事件顺序为 delta/end、delta/end、delta/end，正文不在 completed 时重发。
+- 前端：三组不同 item ID 的 delta 生成三条独立 assistant 消息，不产生跨 item 拼接。
+- 前端：缺失前一 item 的 `stream_end` 时，后一 item ID 仍能关闭前一条并单独开始。
+- 前端：重复或 turn 级兜底 `stream_end` 幂等。
+- 对账：一条 optimistic 用户消息和一条对应持久消息最终只保留持久消息。
+
+### 发布验收
+
+- 本地 systemd 客户端加载本次提交构建的静态和后端产物。
+- 公网站点使用 `VITE_REALTIME_TRANSPORT=http-stream` 独立构建并更新 relay 静态目录，不能用普通本地 WebSocket 构建替代。
+- 使用新的 OMO 子 Agent 查询回归：用户问题一次、Task 卡片一次、每条父 Agent 消息各一次，详情抽屉内容不回流到父消息流。
