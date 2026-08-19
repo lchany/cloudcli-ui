@@ -44,6 +44,7 @@ function ChatInterface({
   const sessionStore = useSessionStore();
   const streamTimerRef = useRef<number | null>(null);
   const accumulatedStreamRef = useRef('');
+  const streamItemIdRef = useRef<string | null>(null);
   // When each session's `chat.subscribe` was last sent; idle acks older than
   // a later local request are discarded as stale.
   const statusCheckSentAtRef = useRef(new Map<string, number>());
@@ -58,6 +59,7 @@ function ChatInterface({
       streamTimerRef.current = null;
     }
     accumulatedStreamRef.current = '';
+    streamItemIdRef.current = null;
   }, []);
 
   const {
@@ -252,6 +254,7 @@ function ChatInterface({
     setPendingPermissionRequests,
     streamTimerRef,
     accumulatedStreamRef,
+    streamItemIdRef,
     lastSeqRef,
     statusCheckSentAtRef,
     onSessionProcessing,

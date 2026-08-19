@@ -44,6 +44,8 @@ export interface NormalizedMessage {
    * REST history messages do not carry it.
    */
   seq?: number;
+  /** Provider-native id used to keep consecutive streamed messages separate. */
+  streamItemId?: string;
 
   // kind-specific fields (flat for simplicity)
   role?: 'user' | 'assistant';

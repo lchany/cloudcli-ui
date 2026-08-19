@@ -224,6 +224,11 @@ export type NormalizedMessage = {
    * the live events they missed across websocket reconnects.
    */
   seq?: number;
+  /**
+   * Provider-native id for one streamed assistant-message item. Unlike the
+   * envelope `id`, this field is absent on turn-level fallback boundaries.
+   */
+  streamItemId?: string;
   role?: 'user' | 'assistant';
   content?: string;
   /**
